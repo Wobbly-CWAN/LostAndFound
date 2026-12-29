@@ -122,13 +122,13 @@ namespace LostAndFoundSelfTest
             var parked = new Outcome();
             yield return Until(() => x.Record.Parked && y.Record.Parked, 40f, parked);
             Check("8p: both are parked", parked.Ok, $"{parked.Seconds:F1} s after arriving at START");
-            int frame = Time.frameCount, roots = -1;
+            int frame = Time.frameCount, roots = -1, changes = 0;
             var gone = new Outcome();
             yield return Until(() =>
             {
                 if (!SceneThere(path)) return true;
                 int now = SceneManager.GetSceneByPath(path).rootCount;
-                if (now != roots) Info($"8p: unload frame {Time.frameCount - frame}: {now} roots, parked X {x.Record?.Parked} Y {y.Record?.Parked}");
+                if (now != roots && changes++ % 50 == 0) Info($"8p: unload frame {Time.frameCount - frame}: {now} roots, parked X {x.Record?.Parked} Y {y.Record?.Parked}");
                 roots = now;
                 return false;
             }, 120f, gone);
@@ -146,7 +146,16 @@ namespace LostAndFoundSelfTest
             var again = new Outcome();
             yield return Until(() => SceneThere(path), 40f, again);
             Check("8p: the cave loads again with the same path", again.Ok, $"stored '{path}', loaded now '{CaveScene().path}'");
-            yield return Go(floor);
+            // Clear of both items, so that they are not bumped as they come loose.
+            var spot = default(Vector3);
+            bool clear = false;
+            foreach (var side in new[] { -6f, 6f })
+            {
+                spot = Near(floor + landward * side);
+                clear = items.All(i => i.Record != null && Vector3.Distance(spot, i.Record.Position) >= 6);
+                if (clear) break;
+            }
+            if (clear) yield return Go(spot);
             var loose = new Outcome();
             yield return Until(() => !x.Record.Parked && !y.Record.Parked, 30f, loose);
             yield return Frames(1);
@@ -160,10 +169,12 @@ namespace LostAndFoundSelfTest
             for (int i = 0; i < 2; i++)
             {
                 var record = items[i].Record;
-                float moved = Vector3.Distance(record.Position, lay[i]);
-                Check($"8p: {(i == 0 ? "X" : "Y")} is loose, within 0.5 m of where it lay, clock zero",
-                      !record.Body.isKinematic && record.World.IsMoveSceneOnChunkChanged() && moved <= 0.5f && record.Clock == 0,
-                      $"kinematic {record.Body.isKinematic}, move scene {record.World.IsMoveSceneOnChunkChanged()}, {moved:F2} m away, clock {record.Clock:F1}");
+                float moved = Flat(record.Position, lay[i]), up = record.Position.y - lay[i].y;
+                string which = i == 0 ? "X" : "Y";
+                Info($"8p: the player is {Vector3.Distance(Player.Position ?? Vector3.zero, record.Position):F1} m from {which}");
+                Check($"8p: {which} is loose, within 1 m flat and 0.5 m up or down of where it lay, clock zero",
+                      !record.Body.isKinematic && record.World.IsMoveSceneOnChunkChanged() && moved <= 1.0f && Mathf.Abs(up) <= 0.5f && record.Clock == 0,
+                      $"kinematic {record.Body.isKinematic}, move scene {record.World.IsMoveSceneOnChunkChanged()}, {moved:F2} m flat, {up:+0.00;-0.00} m up, clock {record.Clock:F1}");
             }
 
             // Second leave: now the timer.

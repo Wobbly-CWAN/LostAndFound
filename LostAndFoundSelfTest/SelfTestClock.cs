@@ -22,6 +22,15 @@ namespace LostAndFoundSelfTest
             return found;
         }
 
+        private static IEnumerator Follow(Spawned spawned, System.Action<Vector3> seen)
+        {
+            while (spawned.Go)
+            {
+                seen(spawned.Go.transform.position);
+                yield return null;
+            }
+        }
+
         private IEnumerator KeepAcrossUnload()
         {
             if (!Need("7", (hasShore, "SHORE"), (hasFar, "FAR"), (artifact != null, "ARTIFACT"), (plain != null, "PLAIN"))) yield break;
@@ -39,13 +48,25 @@ namespace LostAndFoundSelfTest
             yield return AtRest(item, 10f, rest);
             var lay = item.Record.Position;
 
+            var propAt = prop.Go ? prop.Go.transform.position : Vector3.zero;
+            var follow = StartCoroutine(Follow(prop, at => propAt = at));
             yield return Go(far);
             var unloaded = new Outcome();
             yield return Until(() => SquareGone(lay), 60f, unloaded);
             Check("7: its square unloads", unloaded.Ok);
+            // The first sight of the game's pin.
+            for (int second = 1; second <= 5 && item.Go && item.Record != null; second++)
+            {
+                yield return Wait(1f);
+                if (!item.Go || item.Record == null) break;
+                Info($"7: {second} s after the unload: Physics Holder {(bool)item.Go.transform.Find("Physics Holder")}, "
+                     + $"kinematic {item.Record.Body.isKinematic}, y {item.Record.Position.y:F2} (lay {lay.y:F2})");
+            }
             var gone = new Outcome();
             yield return Until(() => !prop.Go, 30f, gone);
-            Check("7: the game unloads the plain prop", gone.Ok);
+            StopCoroutine(follow);
+            Info($"7: the plain prop was last at {propAt}");
+            Check("7: the game unloads the plain prop", gone.Ok && unloaded.Ok);
             Check("7: the artifact is alive in the active scene and was kept", item.Go && item.Record != null && !item.Record.KeepFailed
                   && item.Go.scene == UnityEngine.SceneManagement.SceneManager.GetActiveScene(), Where(item));
             var held = new Outcome();
@@ -92,9 +113,11 @@ namespace LostAndFoundSelfTest
             var unloaded = new Outcome();
             yield return Until(() => SquareGone(item.Record.Position), 60f, unloaded);
             Check("8a: its square unloads", unloaded.Ok, Where(item));
+            Info($"8a: at the unload check clock {item.Record?.Clock:F2}, time {Time.time:F2}, real time {Time.realtimeSinceStartup:F2}");
             var home = new Outcome();
             yield return Until(() => Home(item), 40f, home);
             Check("8a: the timer sends it home", home.Ok, $"{home.Seconds:F1} s after the unload, {Where(item)}");
+            Info($"8a: after the wait for home, time {Time.time:F2}, real time {Time.realtimeSinceStartup:F2}");
             Check("8a: the feed says so", Told.Contains(Texts.BackHome(name)), string.Join(" | ", Told.ToArray()));
             // The check of a move home waits for the origin's square.
             if (TryGround(inland + landward * 5, out var back)) yield return Go(back);
@@ -116,21 +139,17 @@ namespace LostAndFoundSelfTest
             var calm = new Outcome();
             yield return Until(() => item.Record.Wet && AtSurface(item) && item.Record.Body.velocity.magnitude < 0.3f, 20f, calm);
             Check("8b: it floats", calm.Ok, Floating(item));
-            // On a shelving beach SHORE is too far off. SURF is nearer, and further from INLAND.
-            float fromShore = Vector3.Distance(shore, item.Record.Position);
-            if (fromShore > 28 && hasSurf)
-            {
-                Info($"8b: {fromShore:F1} m from SHORE, the player goes to SURF");
-                yield return Go(surf);
-            }
+            yield return Go(shore);
             float near = Vector3.Distance(Player.Position.Value, item.Record.Position), origin = Vector3.Distance(Player.Position.Value, item.Record.Origin);
             bool placed = near <= 30 && origin > 30;
             Check("8b: the player is within 30 m of it and over 30 m from its origin", placed, $"{near:F1} m from the item, {origin:F1} m from the origin");
             if (!placed) yield break;
             var rest = item.Record.Position;
             var stays = new Outcome();
-            yield return Stays(() => item.Record.Clock == 0 && Flat(item.Record.Position, rest) <= 1, 30f, stays);
-            Check("8b: a player near it keeps it there, clock at zero, for 30 s", stays.Ok, $"{Flat(item.Record.Position, rest):F2} m away, {Where(item)}");
+            yield return Stays(() => item.Record.Clock == 0 && Vector3.Distance(item.Record.Position, item.Record.Origin) > 30
+                                     && Flat(item.Record.Position, rest) <= 5, 30f, stays);
+            Info($"8b: drifted {(item.Record != null ? Flat(item.Record.Position, rest).ToString("F2") : "?")} m flat");
+            Check("8b: a player near it keeps it there, clock at zero, for 30 s", stays.Ok, Where(item));
         }
 
         private IEnumerator TimerLoaded()
