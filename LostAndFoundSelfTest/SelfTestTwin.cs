@@ -86,15 +86,51 @@ namespace LostAndFoundSelfTest
         /// <summary>The player goes 600 m from P, and P's square and the copy's unload.</summary>
         private IEnumerator LeaveTwin(string section, Twin twin, Outcome result)
         {
-            var away = default(Vector3);
-            bool found = false;
-            yield return FindDry(twin.P, twin.P.y, landward, (at) => { away = at; found = true; });
-            if (!found) { Check(section + ": a dry point 600 m from P", false); yield break; }
-            var copyAt = twin.Copy.Record != null ? twin.Copy.Record.Position : twin.Away;
-            var gone = new Outcome();
-            yield return Until(() => SquareGone(twin.P) && SquareGone(copyAt), 60f, gone);
-            Check(section + ": P's square and the copy's unload", gone.Ok, $"{gone.Seconds:F1} s");
-            result.Ok = gone.Ok;
+            var trace = StartCoroutine(TraceTwin(section, twin));
+            try
+            {
+                var away = default(Vector3);
+                bool found = false;
+                yield return FindDry(twin.P, twin.P.y, landward, (at) => { away = at; found = true; });
+                if (!found) { Check(section + ": a dry point 600 m from P", false); yield break; }
+                var copyAt = twin.Copy.Record != null ? twin.Copy.Record.Position : twin.Away;
+                var gone = new Outcome();
+                yield return Until(() => SquareGone(twin.P) && SquareGone(copyAt), 60f, gone);
+                Check(section + ": P's square and the copy's unload", gone.Ok, $"{gone.Seconds:F1} s");
+                result.Ok = gone.Ok;
+            }
+            finally { StopCoroutine(trace); }
+        }
+
+        // Once a second: a line when anything changed, and one every 10 s anyway.
+        private IEnumerator TraceTwin(string section, Twin twin)
+        {
+            string last = null;
+            float printed = 0;
+            var copyAt = twin.Away;
+            while (true)
+            {
+                var go = twin.Copy.Go;
+                var record = twin.Copy.Record;
+                if (go) copyAt = go.transform.position;
+                var item = twin.Copy.Item;
+                var world = go ? go.GetComponent<WorldDynamicObject>() : null;
+                string copy = !go ? "copy destroyed"
+                    : $"copy alive at {go.transform.position:F1}, pin {(bool)go.transform.Find("Physics Holder")}, scene '{go.scene.name}', "
+                      + $"may change scene {(world ? world.IsAllowedSceneChange().ToString() : "?")}, "
+                      + (record == null ? $"no record ({(item ? "item there" : "no item")})"
+                          : $"kept {record.Kept}, keep failed {record.KeepFailed}, clock {record.Clock:F0}, twin {record.Twin != null}");
+                string line = $"{copy}; square gone P {SquareGone(twin.P)}, copy {SquareGone(copyAt)}; "
+                              + $"player {(Player.Position.HasValue ? Player.Position.Value.ToString("F0") : "none")}, dead {Player.IsDead}; "
+                              + $"originals at P {Objects(twin.Address, twin.P, 0.5f).Count(o => o.GetComponent<WorldDynamicObject>() && o.GetComponent<WorldDynamicObject>().IsOrignalObject())}";
+                if (line != last || Time.time - printed >= 10)
+                {
+                    Info($"{section} trace t={Time.time:F1}: {line}");
+                    last = line;
+                    printed = Time.time;
+                }
+                yield return new WaitForSeconds(1f);
+            }
         }
 
         private IEnumerator TwinTimer()
@@ -105,15 +141,18 @@ namespace LostAndFoundSelfTest
             if (!twin.Ok) yield break;
             var name = Game.NameOf(twin.Copy.Item);
             Tuning.TimeoutOverride = 300;
+            int failed = Failed;
+            Told.Clear();
             try
             {
+                int died = deaths;
                 var left = new Outcome();
                 yield return LeaveTwin("10", twin, left);
                 if (!left.Ok) yield break;
+                Away("10", twin, died);
                 bool alive = twin.Copy.Go && twin.Copy.Record != null && twin.Copy.Record.Kept;
                 Check("10: the copy is alive and kept", alive, Where(twin.Copy));
                 if (!alive) yield break;
-                Told.Clear();
                 Info($"10: clock {twin.Copy.Record.Clock:F1} when the timeout is set to 20 s");
                 Tuning.TimeoutOverride = 20;
                 var destroyed = new Outcome();
@@ -121,20 +160,32 @@ namespace LostAndFoundSelfTest
                 Check("10: the copy is destroyed, not moved", destroyed.Ok, $"{destroyed.Seconds:F1} s, {(destroyed.Ok ? "" : Where(twin.Copy))}");
                 Check("10: the feed says so", Told.Contains(Texts.BackHome(name)), string.Join(" | ", Told.ToArray()));
                 if (!destroyed.Ok) yield break;
-            }
-            finally { Tuning.TimeoutOverride = 300; }
+                Tuning.TimeoutOverride = 300;
 
-            yield return Go(twin.P);
-            DynamicObject fresh = null;
-            var back = new Outcome();
-            yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
-            Check("10: the scene brings a fresh original back at P", back.Ok,
-                  $"{back.Seconds:F1} s; within 10 m {Listing(Objects(twin.Address, twin.P, 10))}");
-            if (!back.Ok) yield break;
-            var atP = Objects(twin.Address, twin.P, 3);
-            Check("10: exactly one within 3 m of P", atP.Length == 1, Listing(atP));
-            var atAway = Objects(twin.Address, twin.Away, 3);
-            Check("10: none within 3 m of AWAY", atAway.Length == 0, Listing(atAway));
+                yield return Go(twin.P);
+                DynamicObject fresh = null;
+                var back = new Outcome();
+                yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
+                Check("10: the scene brings a fresh original back at P", back.Ok,
+                      $"{back.Seconds:F1} s; within 10 m {Listing(Objects(twin.Address, twin.P, 10))}");
+                if (!back.Ok) yield break;
+                var atP = Objects(twin.Address, twin.P, 3);
+                Check("10: exactly one within 3 m of P", atP.Length == 1, Listing(atP));
+                var atAway = Objects(twin.Address, twin.Away, 3);
+                Check("10: none within 3 m of AWAY", atAway.Length == 0, Listing(atAway));
+            }
+            finally
+            {
+                Tuning.TimeoutOverride = 300;
+                if (Failed > failed) Info("10: the feed: " + string.Join(" | ", Told.ToArray()));
+            }
+        }
+
+        private void Away(string section, Twin twin, int died)
+        {
+            Check(section + ": the player did not die on the way", deaths == died, $"{deaths - died} deaths");
+            var original = OriginalAt(twin.Address, twin.P, 0.5f);
+            Check(section + ": no original is at P while the player is away", original == null, original ? original.name + " at " + original.transform.position : "");
         }
 
         private IEnumerator TwinBothAlive()
@@ -156,35 +207,45 @@ namespace LostAndFoundSelfTest
                   $"P {twin.P}, AWAY {twin.Away}, last tried {stand}, {Vector3.Distance(stand, twin.Away):F1} m from AWAY");
             if (!found) yield break;
 
-            var left = new Outcome();
-            yield return LeaveTwin("10b", twin, left);
-            if (!left.Ok) yield break;
-            yield return Go(stand);
-            DynamicObject fresh = null;
-            var back = new Outcome();
-            yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
-            Check("10b: a fresh original is at P", back.Ok, $"{back.Seconds:F1} s");
-            if (!back.Ok) yield break;
-            var seen = new Outcome();
-            yield return Until(() => twin.Copy.Record != null && Twins.Alive(twin.Copy.Record), 5f, seen);
-            Check("10b: the copy knows its twin", seen.Ok, Where(twin.Copy));
-            if (!seen.Ok) yield break;
-            var stays = new Outcome();
-            yield return Stays(() => twin.Copy.Go && Vector3.Distance(twin.Copy.Record.Position, twin.Away) <= 2, 5f, stays);
-            Check("10b: the copy stays alive at AWAY for 5 s", stays.Ok, Where(twin.Copy));
-            if (!stays.Ok) yield break;
+            int failed = Failed, died = deaths;
+            Told.Clear();
+            try
+            {
+                var left = new Outcome();
+                yield return LeaveTwin("10b", twin, left);
+                if (!left.Ok) yield break;
+                Away("10b", twin, died);
+                yield return Go(stand);
+                DynamicObject fresh = null;
+                var back = new Outcome();
+                yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
+                Check("10b: a fresh original is at P", back.Ok, $"{back.Seconds:F1} s");
+                if (!back.Ok) yield break;
+                var seen = new Outcome();
+                yield return Until(() => twin.Copy.Record != null && Twins.Alive(twin.Copy.Record), 5f, seen);
+                Check("10b: the copy knows its twin", seen.Ok, Where(twin.Copy));
+                if (!seen.Ok) yield break;
+                var stays = new Outcome();
+                yield return Stays(() => twin.Copy.Go && Vector3.Distance(twin.Copy.Record.Position, twin.Away) <= 2, 5f, stays);
+                Check("10b: the copy stays alive at AWAY for 5 s", stays.Ok, Where(twin.Copy));
+                if (!stays.Ok) yield break;
 
-            var toward = twin.P + direction * 1.5f;
-            if (!TryGround(toward, out var near)) near = toward;
-            Mover.Place(twin.Copy.Record, near);
-            var destroyed = new Outcome();
-            yield return Until(() => !twin.Copy.Go, 5f, destroyed);
-            Check("10b: brought home beside its twin, the copy is destroyed", destroyed.Ok, $"{destroyed.Seconds:F1} s {Where(twin.Copy)}");
-            if (!destroyed.Ok) yield break;
-            var atP = Objects(twin.Address, twin.P, 3);
-            Check("10b: exactly one within 3 m of P, an original",
-                  atP.Length == 1 && atP[0].GetComponent<WorldDynamicObject>().IsOrignalObject(), Listing(atP));
-            Info("10b: rule 3 with a live twin also ends in DestroyOurs; not run here");
+                var toward = twin.P + direction * 1.5f;
+                if (!TryGround(toward, out var near)) near = toward;
+                Mover.Place(twin.Copy.Record, near);
+                var destroyed = new Outcome();
+                yield return Until(() => !twin.Copy.Go, 5f, destroyed);
+                Check("10b: brought home beside its twin, the copy is destroyed", destroyed.Ok, $"{destroyed.Seconds:F1} s {Where(twin.Copy)}");
+                if (!destroyed.Ok) yield break;
+                var atP = Objects(twin.Address, twin.P, 3);
+                Check("10b: exactly one within 3 m of P, an original",
+                      atP.Length == 1 && atP[0].GetComponent<WorldDynamicObject>().IsOrignalObject(), Listing(atP));
+                Info("10b: rule 3 with a live twin also ends in DestroyOurs; not run here");
+            }
+            finally
+            {
+                if (Failed > failed) Info("10b: the feed: " + string.Join(" | ", Told.ToArray()));
+            }
         }
     }
 }
