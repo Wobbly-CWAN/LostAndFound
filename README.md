@@ -4,12 +4,12 @@ A Wobbly Life mod for mission items and museum artifacts. Drop one in the sea an
 
 ## What you need
 
-- Wobbly Life on Steam, game version 1.0, 1.1 or 1.2
-- BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.7.0 or later. CWAN installs both for you.
+- Wobbly Life on Steam (game version 1.0, 1.1 or 1.2) or on PC Game Pass (1.2)
+- [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.7.0 or later, with BepInEx 5 on Steam and BepInEx 6 on Game Pass. CWAN installs both for you.
 
-Game version 0.9.6.5 is untested: the mod's in-game test hasn't passed there yet. There is no Game Pass version.
+Version 0.1.1 passed its in-game test on Steam 1.2.0.0 and Game Pass 1.2.0.0. For Steam 1.1 and 1.0 it was only checked against the game's code without running it (0.1.0 passed in the game there). Game version 0.9.6.5 is untested.
 
-By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/LostAndFound/LostAndFound.dll`.
+By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/LostAndFound/LostAndFound.dll`. Game Pass takes the `-IL2CPP` zip.
 
 ## Which items
 
@@ -33,7 +33,7 @@ Open the Mods window and pick **Lost and Found**: a switch for the whole mod and
 
 ## Multiplayer
 
-Only the host needs the mod, and only the host's setting counts. The feed messages show on the host's screen. Online play and split screen haven't been tested yet.
+Only the host needs the mod, and only the host's setting counts. The feed messages show on the host's screen. Online play and split screen haven't been tested yet. Disasters has no Game Pass version, so the two mods haven't been tried together there.
 
 ## Known limits
 
