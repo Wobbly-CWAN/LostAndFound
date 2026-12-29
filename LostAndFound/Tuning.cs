@@ -21,6 +21,9 @@ namespace LostAndFound
         internal const double HalfMax = 0.5;
         internal const double WetShare = 0.4;
         internal const double MaxDepth = 60;
+        /// <summary>Physics steps the overlap test stands in for the game's own mask field after the mod moved an item:
+        /// the field follows at the next trigger pass.</summary>
+        internal const double MaskHintSteps = 2.5;
 
         // Dry trail and rescue
         internal const int TrailPoints = 8;

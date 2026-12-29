@@ -1,3 +1,4 @@
+using System.Reflection;
 using HarmonyLib;
 using ModdingToolkit;
 using UnityEngine;
@@ -9,17 +10,18 @@ namespace LostAndFound
     {
         private const string ClaimReason = "floating a lost item";
 
+        private static FieldInfo maskField;
+
         /// <summary>The water patch group.</summary>
         internal static void Install(PatchGroup g)
         {
+            // Read, not patched: on Game Pass OnEnteredWaterMask's native code is shared with other one-line setters, so
+            // it can't be patched. The game's water delete goes by this field too.
+            maskField = g.Field(typeof(DynamicObject), "waterMask");
             g.Patch(g.Method(typeof(DynamicObject), "OnEnteredWater", typeof(Water), typeof(Collider)),
                 prefix: new HarmonyMethod(typeof(Floater), nameof(EnteredWaterPrefix)));
             g.Patch(g.Method(typeof(DynamicObject), "OnExitedWater", typeof(Water), typeof(Collider)),
                 postfix: new HarmonyMethod(typeof(Floater), nameof(ExitedWaterPostfix)));
-            g.Patch(g.Method(typeof(DynamicObject), "OnEnteredWaterMask", typeof(WaterMask), typeof(Collider)),
-                postfix: new HarmonyMethod(typeof(Floater), nameof(EnteredMaskPostfix)));
-            g.Patch(g.Method(typeof(DynamicObject), "OnExitedWaterMask", typeof(WaterMask), typeof(Collider)),
-                postfix: new HarmonyMethod(typeof(Floater), nameof(ExitedMaskPostfix)));
         }
 
         private static void EnteredWaterPrefix(DynamicObject __instance, Water __0) =>
@@ -35,16 +37,10 @@ namespace LostAndFound
         private static void ExitedWaterPostfix(DynamicObject __instance, Water __0) =>
             ModSafe.Run(Plugin.Instance, "water exit", () => { if (Plugin.Active) Tracker.Of(__instance)?.Waters.Remove(__0); });
 
-        private static void EnteredMaskPostfix(DynamicObject __instance) => SetMask(__instance, true);
-
-        private static void ExitedMaskPostfix(DynamicObject __instance) => SetMask(__instance, false);
-
-        private static void SetMask(DynamicObject item, bool inMask) =>
-            ModSafe.Run(Plugin.Instance, "water mask", () =>
-            {
-                var record = Plugin.Active ? Tracker.Of(item) : null;
-                if (record != null) record.InMask = inMask;
-            });
+        /// <summary>In a dry room below the water line, where the game deletes nothing and the mod lifts nothing.</summary>
+        internal static bool Masked(Record record) =>
+            FloatMath.Masked(record.MaskHint, FloatMath.HintFresh(Time.fixedTime, record.MaskHintAt, Time.fixedDeltaTime),
+                Game.InWaterMask(record.Item, maskField));
 
         /// <summary>One physics step's lift for every item in a live water.</summary>
         internal static void Step()
@@ -90,7 +86,7 @@ namespace LostAndFound
             foreach (var water in record.Waters)
                 if (Game.WaterLive(water)) surface = Mathf.Max(surface, Game.SurfaceOf(water));
             var body = record.Body;
-            if (float.IsNegativeInfinity(surface) || body.isKinematic || record.InMask || record.Item.HasGrabbers()
+            if (float.IsNegativeInfinity(surface) || body.isKinematic || Masked(record) || record.Item.HasGrabbers()
                 || !Game.SquareLoaded(record.Position))
                 return default;
             if (ModPhysics.IsClaimed(body, out var by, out _) && by != Plugin.Instance) return default;

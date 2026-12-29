@@ -50,7 +50,8 @@ namespace LostAndFound
         internal static void ReadWater(Record record)
         {
             record.Waters.Clear();
-            record.InMask = false;
+            record.MaskHint = false;
+            record.MaskHintAt = Time.fixedTime;
             record.Wet = false;
             foreach (var hit in Physics.OverlapSphere(record.Body.worldCenterOfMass, record.Half, ~0, QueryTriggerInteraction.Collide))
             {
@@ -59,7 +60,7 @@ namespace LostAndFound
                     var water = hit.GetComponentInParent<Water>();
                     if (water && water.IsDeep()) record.Waters.Add(water);
                 }
-                if (hit.GetComponent<WaterMask>()) record.InMask = true;
+                if (hit.GetComponent<WaterMask>()) record.MaskHint = true;
             }
         }
 

@@ -54,5 +54,12 @@ namespace LostAndFound
             var turn = new V3(-Tuning.DampSpin * spin.X * s, -Tuning.DampSpin * spin.Y * s, -Tuning.DampSpin * spin.Z * s);
             return new FloatPush(push, turn, s);
         }
+
+        /// <summary>Whether the overlap test still counts: the game's field hasn't had its trigger pass yet.</summary>
+        internal static bool HintFresh(double fixedTime, double readAt, double step) =>
+            fixedTime <= readAt + Tuning.MaskHintSteps * step;
+
+        /// <summary>In a dry room below the water line: the hint while it is fresh, then the game's own field.</summary>
+        internal static bool Masked(bool hint, bool hintFresh, bool field) => hintFresh ? hint : field;
     }
 }

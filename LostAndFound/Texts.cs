@@ -3,6 +3,8 @@ namespace LostAndFound
     /// <summary>Text players see. ASCII only.</summary>
     internal static class Texts
     {
+        internal const string OffNote = "Lost and Found can't work on this game version, so it does nothing here.";
+
         internal const string PageTitle = "Lost and Found";
         internal const string EnabledLabel = "Keep lost items";
         internal const string TimeoutLabel = "Minutes away before an item goes back";

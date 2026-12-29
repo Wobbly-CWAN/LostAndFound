@@ -6,3 +6,6 @@ Game|DestroyBarrier|method|OnTriggerEnter|UnityEngine.Collider
 
 # The origin patch group
 Game|DynamicObject|method|NetworkStart|*
+
+# The water patch group (Floater.cs)
+Game|DynamicObject|field|waterMask|

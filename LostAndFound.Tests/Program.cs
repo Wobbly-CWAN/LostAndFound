@@ -66,6 +66,14 @@ double vx = 5;
 for (int i = 0; i < 200; i++) vx += FloatMath.Step(0, 0, 0.25, new V3(vx, 0, 0), still, G).Acceleration.X * Dt;
 Check("a 5 m/s sideways speed is under 0.1 m/s after 4 s", Math.Abs(vx) < 0.1);
 
+// The mask: the overlap hint for two physics steps after the mod moved an item, then the game's field.
+Check("the hint counts at the read", FloatMath.HintFresh(10.00, 10.00, 0.02));
+Check("and two steps later", FloatMath.HintFresh(10.04, 10.00, 0.02));
+Check("three steps later the game's field decides", !FloatMath.HintFresh(10.06, 10.00, 0.02));
+Check("an item the mod never read goes by the field", !FloatMath.HintFresh(0, double.NegativeInfinity, 0.02));
+Check("a fresh hint wins, a stale one doesn't", FloatMath.Masked(true, true, false) && !FloatMath.Masked(true, false, false));
+Check("the field decides without a hint", FloatMath.Masked(false, false, true));
+
 // Clock: an item away from home, dry, in a loaded area, kept, with nobody about.
 var dry = new Facts
 {

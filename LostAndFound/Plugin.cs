@@ -45,6 +45,9 @@ namespace LostAndFound
         // In a world that isn't free roam.
         private static bool idle;
 
+        /// <summary>Whether the parts the mod can't do without have hooked the game.</summary>
+        internal static bool Ready => ready;
+
         /// <summary>Whether the mod does anything right now: switched on, the host, and not in a menu or arcade world.</summary>
         internal static bool Active => ready && Enabled.Value && !idle && Net.IsAuthority;
 
@@ -80,6 +83,7 @@ namespace LostAndFound
             Parts.Add(ModPatches.Group(this, PartNames[3], Keep.Install));
             // Without records nothing counts, and without the water part nothing floats.
             ready = water.Active && origin.Active;
+            if (!ready) Log.LogError("Lost and Found does nothing on this game version: " + PartsOff());
 
             Page.Add(this);
 

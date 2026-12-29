@@ -71,6 +71,10 @@ namespace LostAndFound
 
         internal static float SurfaceOf(Water water) => water.GetWaterAnchorTransform().position.y;
 
+        /// <summary>The game's own mark for an item inside a water mask. A destroyed mask counts as none, as in the game.</summary>
+        internal static bool InWaterMask(DynamicObject item, System.Reflection.FieldInfo waterMask) =>
+            waterMask.GetValue(item) as Object;
+
         /// <summary>The layers that count as ground; those the game doesn't have are left out. 0 for none.</summary>
         internal static int GroundMask
         {

@@ -9,6 +9,7 @@ namespace LostAndFound
         {
             ModSettings.AddPage(mod, Texts.PageTitle, page =>
             {
+                if (!Plugin.Ready) page.Note(Texts.OffNote);
                 page.Toggle(Texts.EnabledLabel, Plugin.Enabled);
                 page.Slider(Texts.TimeoutLabel, Plugin.TimeoutMinutes, 1, 30);
                 page.Note(Texts.PageNote);

@@ -50,7 +50,10 @@ namespace LostAndFound
         internal double Clock;
 
         internal readonly HashSet<Water> Waters = new HashSet<Water>();
-        internal bool InMask;
+        /// <summary>What the overlap test said when the mod last moved or read the item.</summary>
+        internal bool MaskHint;
+        /// <summary>Time.fixedTime of that read.</summary>
+        internal float MaskHintAt = float.NegativeInfinity;
         internal bool Wet;
         internal ModClaim Claim;
         internal DryTrail Trail = new DryTrail();
