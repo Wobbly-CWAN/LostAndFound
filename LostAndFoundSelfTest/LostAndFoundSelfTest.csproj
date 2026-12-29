@@ -1,0 +1,25 @@
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- In-game test for LostAndFound, for both editions like the mod. Never released: CwanPack runs only on LostAndFound.csproj.
+       Build it with -p:KitDir=<the test kit's bin/Release folder> (see README.md). -->
+  <PropertyGroup>
+    <AssemblyName>LostAndFoundSelfTest</AssemblyName>
+    <Version>0.0.1</Version>
+    <BepInExPluginGuid>cwan.lostandfoundselftest</BepInExPluginGuid>
+    <ToolkitVersion>0.5.0</ToolkitVersion>
+    <!-- As the mod. -->
+    <Editions Condition="'$(Editions)' == ''">Steam</Editions>
+  </PropertyGroup>
+
+  <Target Name="NeedKit" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KitDir)' == ''" Text="Pass -p:KitDir=&lt;ModdingToolkit/src/ModdingToolkit.Testing/bin/Release&gt;. The kit is not on nuget.org yet: build it from ModdingToolkit/src/ModdingToolkit.Testing." />
+    <Error Condition="'$(KitDir)' != '' And !Exists('$(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll')" Text="No test kit for $(TargetFramework) at $(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll: build ModdingToolkit/src/ModdingToolkit.Testing in Release." />
+  </Target>
+
+  <ItemGroup>
+    <!-- The kit's build for this edition. Spelled out here: with one edition, TargetFramework isn't set yet in PropertyGroups. -->
+    <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll" Private="false" />
+    <ProjectReference Include="../LostAndFound/LostAndFound.csproj" Private="false" />
+    <!-- The test base class uses the game's types in its signatures, so the compiler needs these. -->
+    <GameReference Include="Game;Utils;HawkNetworking" />
+  </ItemGroup>
+</Project>

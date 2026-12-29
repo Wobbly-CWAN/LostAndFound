@@ -1,0 +1,44 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    # Image and text changes don't need a build. Tag pushes ignore these filters, so releases still build.
+    paths-ignore: ['icon.*', 'screenshots/**', '*.md']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['icon.*', 'screenshots/**', '*.md']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: write   # to publish the release when you push a tag
+    uses: Wobbly-CWAN/.github/.github/workflows/mod-build.yml@main
+    with:
+      project: LostAndFound/LostAndFound.csproj
+      mod-id: LostAndFound
+
+  # After a release: does the .netkan work in the CWAN catalog? The same check as CWAN-NetKAN runs on your pull request.
+  catalog:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run netkan on LostAndFound.netkan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/netkan" https://github.com/Wobbly-CWAN/CWAN/releases/latest/download/netkan-linux-x64
+          chmod +x "$RUNNER_TEMP/netkan"
+          mkdir -p "$RUNNER_TEMP/out"
+          "$RUNNER_TEMP/netkan" --game WobblyLife --github-token "$GITHUB_TOKEN" --outputdir "$RUNNER_TEMP/out" LostAndFound.netkan
+          cat "$RUNNER_TEMP"/out/*.ckan
+          test -f "$RUNNER_TEMP/out/LostAndFound-${GITHUB_REF_NAME#v}.ckan" || { echo "::error::The catalog entry isn't version ${GITHUB_REF_NAME#v}"; exit 1; }

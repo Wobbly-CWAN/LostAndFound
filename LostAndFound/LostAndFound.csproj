@@ -1,0 +1,19 @@
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- Builds LostAndFound for Steam and PC Game Pass with WobblyCWAN.Sdk; see README.md for the settings. -->
+  <PropertyGroup>
+    <!-- The DLL file name must equal the assembly name (BepInEx Chainloader constraint). -->
+    <AssemblyName>LostAndFound</AssemblyName>
+    <!-- The name players see. -->
+    <Product>Lost and Found</Product>
+    <Version>0.1.0</Version>
+    <!-- Never change this after your first release: settings files and other mods go by it. -->
+    <BepInExPluginGuid>cwan.lostandfound</BepInExPluginGuid>
+    <!-- The oldest toolkit the mod needs: the package it builds against, MyPluginInfo.TOOLKIT_MIN and the netkan's min_version. -->
+    <ToolkitVersion>0.5.0</ToolkitVersion>
+    <!-- Steam only for now. Both editions: -p:Editions="Steam%3BGamePass" -->
+    <Editions Condition="'$(Editions)' == ''">Steam</Editions>
+    <!-- Private game members are reached by reflection only and listed in compat/reflect.txt. -->
+    <GameIgnoresAccessChecks>false</GameIgnoresAccessChecks>
+  </PropertyGroup>
+  <!-- Game types by assembly name, on both editions: <ItemGroup><GameReference Include="Game" /></ItemGroup> -->
+</Project>

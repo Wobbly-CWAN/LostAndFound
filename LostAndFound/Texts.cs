@@ -1,0 +1,15 @@
+namespace LostAndFound
+{
+    /// <summary>Text players see. ASCII only.</summary>
+    internal static class Texts
+    {
+        internal const string PageTitle = "Lost and Found";
+        internal const string EnabledLabel = "Keep lost items";
+        internal const string TimeoutLabel = "Minutes until a lost item goes back";
+        internal const string PageNote =
+            "Mission items and artifacts float instead of sinking, and are kept when you leave the area. " +
+            "One that stays lost goes back to its original place. " +
+            "Switched off, floating items sink and stay where they are. " +
+            "An item that is already in deep water when you switch this on may still vanish.";
+    }
+}

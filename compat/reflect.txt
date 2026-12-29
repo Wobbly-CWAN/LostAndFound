@@ -1,0 +1,8 @@
+# Game members reached by name, checked by RefCheck. Format: assembly|type|kind|name|params
+
+# The barrier patch group (Barrier.cs)
+Game|DestroyBarrier|field|bDestroyProps|
+Game|DestroyBarrier|method|OnTriggerEnter|UnityEngine.Collider
+
+# The origin patch group
+Game|DynamicObject|method|NetworkStart|*
