@@ -44,11 +44,51 @@ namespace LostAndFoundSelfTest
         private object pace, paceWas;
         private PropertyInfo paceValue;
 
+        private Coroutine deathWatch;
+        private int deaths;
+
+        // Logs each time the player dies or loses their character, and when they are back.
+        private IEnumerator DeathWatch()
+        {
+            bool down = false;
+            var last = Vector3.zero;
+            while (true)
+            {
+                if (Net.LocalPlayers.Count > 0)
+                {
+                    bool? dead = Player.IsDead;
+                    var position = Player.Position;
+                    bool now = dead == true || !position.HasValue;
+                    if (now != down)
+                    {
+                        if (now)
+                        {
+                            deaths++;
+                            Info($"[death watch] dead at {last}, t={Time.time:F1} (dead flag {dead}, position {position.HasValue})");
+                        }
+                        else Info($"[death watch] alive again at {position.Value}, t={Time.time:F1}");
+                        down = now;
+                    }
+                    if (!now) last = position.Value;
+                }
+                yield return new WaitForSeconds(0.5f);
+            }
+        }
+
+        /// <summary>A line with the time, so that durations can be read from the log.</summary>
+        private void Stamp(string section) => Info($"section {section} at {Time.realtimeSinceStartup:F1} s");
+
+        private IEnumerator Stamped(string what, IEnumerator body, float limit = -1f)
+        {
+            Stamp(what);
+            return Guard(what, body, limit);
+        }
+
         protected override IEnumerator WorldChecks()
         {
             if (!PluginLoaded("cwan.lostandfound"))
             {
-                yield return Guard("1 loaded", Loaded());
+                yield return Stamped("1 loaded", Loaded());
                 yield break;
             }
             Tuning.TimeoutOverride = 300;
@@ -56,45 +96,47 @@ namespace LostAndFoundSelfTest
             Plugin.Enabled.Value = true;
             QuietDisasters();
             Ears();
+            deathWatch = StartCoroutine(DeathWatch());
 
-            yield return Guard("0 places", Places());
-            yield return Guard("1 loaded", Loaded());
-            yield return Guard("2 list", List());
+            yield return Stamped("0 places", Places());
+            yield return Stamped("1 loaded", Loaded());
+            yield return Stamped("2 list", List());
             yield return Clean();
-            yield return Guard("3 float", Float());
+            yield return Stamped("3 float", Float());
             yield return Clean();
-            yield return Guard("4 shallow", Shallow());
+            yield return Stamped("4 shallow", Shallow());
             yield return Clean();
-            yield return Guard("5 barrier", BarrierRescue());
-            yield return Guard("5b float again", FloatAgain());
+            yield return Stamped("5 barrier", BarrierRescue());
+            yield return Stamped("5b float again", FloatAgain());
             yield return Clean();
-            yield return Guard("6 search", Search());
+            yield return Stamped("6 search", Search());
             RemoveBarrier();
             yield return Clean();
-            yield return Guard("7 keep", KeepAcrossUnload());
+            yield return Stamped("7 keep", KeepAcrossUnload());
             yield return Clean();
-            yield return Guard("8 timer", Timer());
+            yield return Stamped("8 timer", Timer());
             yield return Clean();
-            yield return Guard("8p cave", Cave(), 500f);
+            yield return Stamped("8p cave", Cave(), 500f);
             yield return Clean();
             Counts("after 8p");
-            yield return Guard("9 origin", Origin());
+            yield return Stamped("9 origin", Origin());
             yield return Clean();
-            yield return Guard("10 twin", TwinTimer(), 400f);
+            yield return Stamped("10 twin", TwinTimer(), 400f);
             yield return Clean();
-            yield return Guard("10b twin, both alive", TwinBothAlive(), 400f);
+            yield return Stamped("10b twin, both alive", TwinBothAlive(), 400f);
             yield return Clean();
             Counts("after 10b");
             // Section 11's items stay, so that section 12 has something loaded to lose.
-            yield return Guard("11 off", Off());
-            yield return Guard("12 leave", Leave());
+            yield return Stamped("11 off", Off());
+            yield return Stamped("12 leave", Leave());
             made.Clear();
-            yield return Guard("13 disasters", Disasters());
+            yield return Stamped("13 disasters", Disasters());
         }
 
         protected override void Restore()
         {
             Tuning.TimeoutOverride = 0;
+            if (deathWatch != null) StopCoroutine(deathWatch);
             if (wasEnabled.HasValue) Plugin.Enabled.Value = wasEnabled.Value;
             if (paceValue != null) paceValue.SetValue(pace, paceWas);
             EndFlood();
@@ -192,9 +234,16 @@ namespace LostAndFoundSelfTest
         private IEnumerator Go(Vector3 position, Outcome result = null)
         {
             ModMoveResult moved = null;
-            Player.Teleport(this, position + Vector3.up * 0.2f, null, r => moved = r);
             var o = new Outcome();
-            yield return Until(() => moved != null && !SquareGone(position), 40f, o);
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                moved = null;
+                Player.Teleport(this, position + Vector3.up * 0.2f, null, r => moved = r);
+                yield return Until(() => moved != null && (moved.Status == ModMoveStatus.Dead || !SquareGone(position)), 40f, o);
+                if (attempt > 0 || moved == null || moved.Status != ModMoveStatus.Dead) break;
+                Info($"the player was dead at Go({position})");
+                yield return Until(() => Player.Position.HasValue && Player.IsDead == false, 30f);
+            }
             bool ok = o.Ok && moved.Status == ModMoveStatus.Done;
             if (!ok) Check("the player gets to " + position, false, moved == null ? "no answer in 40 s" : moved.ToString() + (o.Ok ? "" : ", square not loaded in 40 s"));
             if (result != null) result.Ok = ok;

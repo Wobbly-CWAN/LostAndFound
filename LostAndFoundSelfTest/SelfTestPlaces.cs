@@ -24,7 +24,7 @@ namespace LostAndFoundSelfTest
         private Vector3 landward;
         private bool hasShore, hasInland, hasSurf, hasFar;
         private string artifact, plain, listed;
-        private Vector3 ringPlace;
+        private Vector3 ringPlace, ringOrigin;
 
         private static bool TryGround(Vector3 at, out Vector3 ground)
         {
@@ -232,6 +232,9 @@ namespace LostAndFoundSelfTest
             return true;
         }
 
+        /// <summary>The dry points already found 600 m out, by where the search started.</summary>
+        private readonly Dictionary<Vector3, Vector3> dryFrom = new Dictionary<Vector3, Vector3>();
+
         private IEnumerator FindFar()
         {
             yield return FindDry(shore, shore.y, landward, at => { far = at; hasFar = true; });
@@ -240,13 +243,25 @@ namespace LostAndFoundSelfTest
         // 600 m out nothing is loaded, so the player goes to look. Leaves the player there.
         private IEnumerator FindDry(Vector3 from, float height, Vector3 first, Action<Vector3> found)
         {
+            foreach (var known in dryFrom)
+            {
+                if (Vector3.Distance(known.Key, from) > 1) continue;
+                yield return Go(known.Value);
+                found(known.Value);
+                yield break;
+            }
             for (int turn = 0; turn < 12; turn++)
             {
                 var at = from + Quaternion.Euler(0, turn * 30, 0) * first * 600;
+                if (!UnitySingleton<WorldManager>.Instance.IsChunkValid(WorldManager.WorldToChunkSpace(at)))
+                {
+                    Info($"600 m candidate {at}: outside the world");
+                    continue;
+                }
                 ModMoveResult moved = null;
-                Player.Teleport(this, new Vector3(at.x, height + 150, at.z), null, r => moved = r);
+                Player.Teleport(this, new Vector3(at.x, height + 30, at.z), null, r => moved = r);
                 var o = new Outcome();
-                yield return Until(() => moved != null && !SquareGone(at), 40f, o);
+                yield return Until(() => moved != null && !SquareGone(at), 15f, o);
                 var ground = default(Vector3);
                 var hit = new Outcome();
                 if (o.Ok) yield return Until(() => TryGround(at, out ground), 5f, hit);
@@ -256,6 +271,7 @@ namespace LostAndFoundSelfTest
                     continue;
                 }
                 yield return Go(ground);
+                dryFrom[from] = ground;
                 found(ground);
                 yield break;
             }
@@ -286,6 +302,7 @@ namespace LostAndFoundSelfTest
                 {
                     artifact = AddressOf(found);
                     ringPlace = place;
+                    ringOrigin = found.GetRigidbody().transform.position;
                     Info($"RING {found.name} at {found.transform.position}, ARTIFACT {artifact}");
                     yield break;
                 }
@@ -370,6 +387,14 @@ namespace LostAndFoundSelfTest
 
             yield return FindArtifact();
             Check("RING is a placed artifact, ARTIFACT its address", artifact != null);
+            if (artifact != null && hasShore)
+            {
+                // Once, for sections 10 and 10b.
+                bool hasFarp = false;
+                var farp = default(Vector3);
+                yield return FindDry(ringOrigin, ringOrigin.y, landward, at => { farp = at; hasFarp = true; });
+                Check("FARP is dry ground 600 m from RING", hasFarp, farp.ToString());
+            }
 
             if (!hasShore) yield break;
             yield return Go(shore);

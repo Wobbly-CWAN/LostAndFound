@@ -67,13 +67,13 @@ namespace LostAndFoundSelfTest
             Tuning.TimeoutOverride = 20;
             try
             {
-                yield return Guard("8a goes home", TimerHome(), 200f);
+                yield return Stamped("8a goes home", TimerHome(), 200f);
                 yield return Clean();
-                yield return Guard("8b a player near a floating item", TimerNearWater(), 150f);
+                yield return Stamped("8b a player near a floating item", TimerNearWater(), 150f);
                 yield return Clean();
-                yield return Guard("8c a loaded area", TimerLoaded(), 150f);
+                yield return Stamped("8c a loaded area", TimerLoaded(), 150f);
                 yield return Clean();
-                yield return Guard("8d the area loads again", TimerCancel(), 250f);
+                yield return Stamped("8d the area loads again", TimerCancel(), 250f);
             }
             finally { Tuning.TimeoutOverride = 300; }
         }
@@ -181,9 +181,9 @@ namespace LostAndFoundSelfTest
         private IEnumerator Origin()
         {
             if (!Need("9", (hasShore, "SHORE"), (hasInland, "INLAND"), (artifact != null, "ARTIFACT"))) yield break;
-            yield return Guard("9a a player at the origin", OriginFromAfar(), 150f);
+            yield return Stamped("9a a player at the origin", OriginFromAfar(), 150f);
             yield return Clean();
-            yield return Guard("9b rule 1 beats rule 3", OriginWithItemNear(), 150f);
+            yield return Stamped("9b rule 1 beats rule 3", OriginWithItemNear(), 150f);
         }
 
         private IEnumerator OriginFromAfar()
