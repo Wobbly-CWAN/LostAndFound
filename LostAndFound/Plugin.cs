@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Logging;
 using ModdingToolkit;
 
 // Lets the self-test project read the internal members below.
@@ -23,6 +24,9 @@ namespace LostAndFound
     {
         internal static Plugin Instance { get; private set; }
 
+        /// <summary>The mod's log, for the static classes.</summary>
+        internal static ManualLogSource LogLines => Instance.Log;
+
         internal static ConfigEntry<bool> Enabled { get; private set; }
         internal static ConfigEntry<int> TimeoutMinutes { get; private set; }
 
@@ -34,7 +38,29 @@ namespace LostAndFound
             .Where(n => !Parts.Any(g => g.Name == n && g.Active))
             .Select(n => n + " (" + (Parts.FirstOrDefault(g => g.Name == n)?.Error ?? "never installed") + ")").ToArray());
 
+        // False until the lists are loaded and the parts the mod can't do without have hooked the game.
+        private static bool ready;
+
+        // In a world that isn't free roam.
+        private static bool idle;
+
+        /// <summary>Whether the mod does anything right now: switched on, the host, and not in a menu or arcade world.</summary>
+        internal static bool Active => ready && Enabled.Value && !idle && Net.IsAuthority;
+
         private void Awake() => Instance = this;
+
+        private void Update()
+        {
+            if (!Active) return;
+            // Rescues first: the tracker must not act on an item that still waits at its barrier.
+            ModSafe.Run(this, "rescue queue", Barrier.Step);
+            ModSafe.Run(this, "tracker", Tracker.Tick);
+        }
+
+        private void FixedUpdate()
+        {
+            if (Active) ModSafe.Run(this, "floating step", Floater.Step);
+        }
 
         protected override bool AutoPatch => false;
 
@@ -45,9 +71,34 @@ namespace LostAndFound
 
             ItemRules.Load(Resource("items.txt"), Resource("items-exclude.txt"));
 
-            foreach (var name in PartNames) Parts.Add(ModPatches.Group(this, name, g => { }));
+            var water = ModPatches.Group(this, PartNames[0], Floater.Install);
+            var origin = ModPatches.Group(this, PartNames[1], Tracker.Install);
+            Parts.Add(water);
+            Parts.Add(origin);
+            Parts.Add(ModPatches.Group(this, PartNames[2], Barrier.Install));
+            // Without records nothing counts, and without the water part nothing floats.
+            ready = water.Active && origin.Active;
 
             Page.Add(this);
+
+            idle = ModWorld.Kind != WorldKind.None && !ModWorld.IsFreeRoam;
+            ModWorld.Unloading += _ =>
+            {
+                Forget();
+                idle = false;
+            };
+            ModWorld.Loaded += _ =>
+            {
+                idle = !ModWorld.IsFreeRoam;
+                if (idle) Forget();
+            };
+        }
+
+        // Every record goes; no object is touched.
+        private static void Forget()
+        {
+            Barrier.Clear();
+            Tracker.Clear();
         }
 
         private static string Resource(string name)
