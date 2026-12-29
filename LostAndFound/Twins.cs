@@ -10,7 +10,7 @@ namespace LostAndFound
             foreach (var record in Tracker.ByItem.Values)
             {
                 if (record == original || !record.Item || !record.Managed || record.AssetId != original.AssetId) continue;
-                if (Vector3.Distance(record.Origin, original.Origin) <= Tuning.TwinRadius) record.Twin = original.Item;
+                if (Vector3.Distance(record.Spawn, original.Spawn) <= Tuning.TwinRadius) record.Twin = original.Item;
             }
         }
 

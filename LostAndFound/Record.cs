@@ -17,6 +17,8 @@ namespace LostAndFound
         internal float Half;
 
         internal Vector3 Origin;
+        /// <summary>Where it was first seen, which Origin may replace. A reloaded scene's original appears here.</summary>
+        internal Vector3 Spawn;
         internal Quaternion OriginTurn;
         internal bool OriginSafe;
         internal bool FromScene;

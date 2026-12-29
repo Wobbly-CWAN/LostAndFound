@@ -127,6 +127,7 @@ namespace LostAndFound
             var record = new Record { Id = id };
             Bind(record, item, world, body);
             record.Origin = record.Position;
+            record.Spawn = record.Origin;
             record.OriginTurn = body.transform.rotation;
             record.FromScene = Game.IsSceneObject(item);
             if (record.FromScene) record.OriginScene = item.gameObject.scene;
@@ -184,6 +185,7 @@ namespace LostAndFound
             var record = new Record
             {
                 Origin = old.Origin,
+                Spawn = old.Spawn,
                 OriginTurn = old.OriginTurn,
                 OriginSafe = old.OriginSafe,
                 OriginScene = old.OriginScene,
