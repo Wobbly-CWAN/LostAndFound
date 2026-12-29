@@ -43,13 +43,19 @@ namespace LostAndFound
                 foreach (var record in Tracker.ByItem.Values)
                 {
                     if (!record.Item || record.Dying || record.Parked || !record.Kept || record.KeepFailed
-                        || record.AreaPath != path || !record.Managed || record.Item.HasGrabbers())
+                        || !record.Managed || record.Item.HasGrabbers())
                         continue;
                     ModSafe.Run(Plugin.Instance, "item park", () =>
                     {
-                        // It may have ridden out in something, where no dry point is stored.
-                        if (Game.AreaPathAt(record.Position) == path || WetIn(record, path)) Park(record);
-                        else record.AreaPath = null;
+                        // Where it is now: it may have been thrown in, or have ridden out in something,
+                        // with no dry point stored either way.
+                        bool here = Game.AreaPathAt(record.Position) == path || WetIn(record, path);
+                        if (here)
+                        {
+                            record.AreaPath = path;
+                            Park(record);
+                        }
+                        else if (record.AreaPath == path) record.AreaPath = null;
                     });
                 }
             });
