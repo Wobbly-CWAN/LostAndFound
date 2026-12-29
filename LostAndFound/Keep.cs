@@ -1,3 +1,6 @@
+using HarmonyLib;
+using ModdingToolkit;
+using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace LostAndFound
@@ -5,6 +8,71 @@ namespace LostAndFound
     /// <summary>Keeping an item when its area unloads, with the game's own switch.</summary>
     internal static class Keep
     {
+        /// <summary>The scenes patch group.</summary>
+        internal static void Install(PatchGroup g)
+        {
+            g.Patch(g.Method(typeof(WorldManager), "UnloadSpecialScene", typeof(LoadUnloadSceneData)),
+                prefix: new HarmonyMethod(typeof(Keep), nameof(UnloadScenePrefix)));
+        }
+
+        // The scene is still whole here. The game's method always runs.
+        private static void UnloadScenePrefix(LoadUnloadSceneData __0) =>
+            ModSafe.Run(Plugin.Instance, "room unload", () =>
+            {
+                if (!Plugin.Active || __0 == null) return;
+                var scene = __0.GetLoadedScene();
+                if (!scene.IsValid() || string.IsNullOrEmpty(scene.path)) return;
+                var path = scene.path;
+                foreach (var record in Tracker.ByItem.Values)
+                {
+                    if (!record.Item || record.Dying || record.Parked || !record.Kept || record.KeepFailed
+                        || record.AreaPath != path || !record.Managed || record.Item.HasGrabbers())
+                        continue;
+                    ModSafe.Run(Plugin.Instance, "item park", () =>
+                    {
+                        // It may have ridden out in something, where no dry point is stored.
+                        if (Game.AreaPathAt(record.Position) == path || WetIn(record, path)) Park(record);
+                        else record.AreaPath = null;
+                    });
+                }
+            });
+
+        private static bool WetIn(Record record, string path)
+        {
+            if (!record.Wet) return false;
+            foreach (var water in record.Waters)
+                if (water && water.gameObject.scene.path == path) return true;
+            return false;
+        }
+
+        /// <summary>Holds an item where it lies, so that it survives its room unloading.</summary>
+        internal static void Park(Record record)
+        {
+            if (record.Parked) return;
+            var body = record.Body;
+            record.ParkKinematic = body.isKinematic;
+            record.ParkMoveScene = record.World.IsMoveSceneOnChunkChanged();
+            if (!body.isKinematic)
+            {
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+            body.isKinematic = true;
+            // With the switch off the game's destroy-on-unload leaves it alone.
+            record.World.SetMoveSceneOnChunkChanged(false);
+            record.Parked = true;
+            record.RoomSeen = 0;
+        }
+
+        internal static void Unpark(Record record)
+        {
+            if (!record.Parked) return;
+            record.Parked = false;
+            if (!record.Item) return;
+            record.Body.isKinematic = record.ParkKinematic;
+            record.World.SetMoveSceneOnChunkChanged(record.ParkMoveScene);
+        }
+
         internal static void Hold(Record record)
         {
             // Nothing unloads by square without a WorldManager.

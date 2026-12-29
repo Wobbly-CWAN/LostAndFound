@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using HawkNetworking;
 using ModdingToolkit;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace LostAndFound
 {
@@ -16,6 +17,39 @@ namespace LostAndFound
         /// <summary>True without a WorldManager: nothing unloads by square there.</summary>
         internal static bool SquareLoaded(Vector3 position) =>
             !HasWorld || UnitySingleton<WorldManager>.GetRawInstance().IsChunkLoaded(WorldManager.WorldToChunkSpace(position));
+
+        /// <summary>
+        /// The path of a scene that is neither the active one nor the island's square at that place: a cave or
+        /// an interior. Null for any other, and without a WorldManager.
+        /// </summary>
+        internal static string OwnScenePath(Scene scene, Vector3 at)
+        {
+            if (!HasWorld || !scene.IsValid() || scene == SceneManager.GetActiveScene()) return null;
+            var world = UnitySingleton<WorldManager>.GetRawInstance();
+            return scene == world.GetSceneByChunk(WorldManager.WorldToChunkSpace(at)) ? null : scene.path;
+        }
+
+        /// <summary>The scene of its own that the ground under a point belongs to, null for none.</summary>
+        internal static string AreaPathAt(Vector3 point)
+        {
+            var ground = default(RaycastHit);
+            float nearest = float.PositiveInfinity;
+            foreach (var hit in Physics.RaycastAll(point + Vector3.up * 0.3f, Vector3.down, (float)Tuning.AreaRay, GroundMask,
+                         QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider.attachedRigidbody || hit.distance >= nearest) continue;
+                ground = hit;
+                nearest = hit.distance;
+            }
+            return float.IsPositiveInfinity(nearest) ? null : OwnScenePath(ground.collider.gameObject.scene, ground.point);
+        }
+
+        // By path: a scene that is loaded again has a new handle.
+        internal static bool SceneLoaded(string path)
+        {
+            var scene = SceneManager.GetSceneByPath(path);
+            return scene.IsValid() && scene.isLoaded;
+        }
 
         internal static bool IsOriginal(WorldDynamicObject world) => world.IsOrignalObject();
 

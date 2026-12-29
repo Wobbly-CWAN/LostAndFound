@@ -21,6 +21,17 @@ namespace LostAndFound
         internal bool OriginSafe;
         internal bool FromScene;
         internal Scene OriginScene;
+        /// <summary>The scene of its own (a cave, an interior) the origin is in, null for none.</summary>
+        internal string OriginAreaPath;
+        /// <summary>The scene of its own the item lies in, null for none.</summary>
+        internal string AreaPath;
+
+        /// <summary>Held still while its room is unloaded, and what to give back afterwards.</summary>
+        internal bool Parked;
+        internal bool ParkKinematic;
+        internal bool ParkMoveScene;
+        /// <summary>Decides in a row a parked item's room has been loaded.</summary>
+        internal int RoomSeen;
 
         internal bool Kept;
         internal bool KeepFailed;

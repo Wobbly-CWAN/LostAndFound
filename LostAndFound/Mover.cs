@@ -8,6 +8,7 @@ namespace LostAndFound
         /// <summary>Puts an item down at a point, as the game's own trigger under the map does.</summary>
         internal static void Place(Record record, Vector3 point, Quaternion? rotation = null)
         {
+            Keep.Unpark(record);
             var item = record.Item;
             item.ForceUngrabAll();
             foreach (var body in item.GetComponentsInChildren<Rigidbody>())
@@ -23,6 +24,7 @@ namespace LostAndFound
             if (rotation.HasValue) root.rotation = rotation.Value;
             Physics.SyncTransforms();
             ReadWater(record);
+            record.AreaPath = Game.AreaPathAt(point);
         }
 
         // Not on top of a player: 1 m further from them, if there is ground.
@@ -62,6 +64,7 @@ namespace LostAndFound
         /// <summary>The first step of destroying an item. The tracker does the second a frame later.</summary>
         internal static void Destroy(Record record)
         {
+            Keep.Unpark(record);
             var mark = record.Item.GetComponent<RespawnPropWhenDestroyed>();
             if (mark) Object.Destroy(mark);
             record.Dying = true;

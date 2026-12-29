@@ -61,7 +61,7 @@ namespace LostAndFound
         {
             record.Wet = false;
             var push = default(FloatPush);
-            if (record.Item && !record.Dying && record.Waters.Count > 0) push = Push(record);
+            if (record.Item && !record.Dying && !record.Parked && record.Waters.Count > 0) push = Push(record);
             if (push.Share <= 0)
             {
                 record.DisposeClaim();

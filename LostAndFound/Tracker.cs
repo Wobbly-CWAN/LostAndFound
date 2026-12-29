@@ -110,6 +110,7 @@ namespace LostAndFound
             record.FromScene = Game.IsSceneObject(item);
             if (record.FromScene) record.OriginScene = item.gameObject.scene;
             record.OriginSafe = SafeOrigin(record.Origin);
+            record.OriginAreaPath = Game.AreaPathAt(record.Origin);
             ByItem[id] = record;
             if (record.FromScene && Game.IsOriginal(world)) Twins.Find(record);
         }
@@ -164,6 +165,8 @@ namespace LostAndFound
                 OriginTurn = old.OriginTurn,
                 OriginSafe = old.OriginSafe,
                 OriginScene = old.OriginScene,
+                OriginAreaPath = old.OriginAreaPath,
+                AreaPath = old.AreaPath,
                 Trail = old.Trail,
                 Clock = old.Clock,
                 Rescued = old.Rescued,
@@ -182,6 +185,7 @@ namespace LostAndFound
             record.Rescued = false;
             record.ReturnedAt = 0;
             record.DisposeClaim();
+            Keep.Unpark(record);
         }
 
         // Nothing depends on a release. The patch stays, so the origin group doesn't change.
@@ -213,10 +217,17 @@ namespace LostAndFound
             if (!record.Managed) return;
 
             if (record.Kept && !record.KeepFailed) Keep.Reassert(record);
+            if (record.Parked)
+            {
+                // Half a second with its room back, so its floor is there.
+                record.RoomSeen = Game.SceneLoaded(record.AreaPath) ? record.RoomSeen + 1 : 0;
+                if (record.RoomSeen >= 2) Keep.Unpark(record);
+            }
             var position = record.Position;
             bool held = item.HasGrabbers();
             float speed = record.Body.velocity.magnitude;
             Trail(record, position, held, speed, now);
+            if (record.Wet) ReadWaterArea(record, position);
 
             bool home = Vector3.Distance(position, record.Origin) <= Tuning.HomeRadius;
             bool loaded = Game.SquareLoaded(position);
@@ -245,8 +256,8 @@ namespace LostAndFound
                 HomeAtRest = record.AtRestSince >= 0 && now - record.AtRestSince >= 2,
                 Wet = record.Wet,
                 Rescued = record.Rescued,
-                AreaLoaded = loaded,
-                OriginAreaLoaded = Game.SquareLoaded(record.Origin),
+                AreaLoaded = !record.Parked && loaded && (record.AreaPath == null || Game.SceneLoaded(record.AreaPath)),
+                OriginAreaLoaded = OriginAreaLoaded(record),
                 Kept = record.Kept,
                 KeepFailed = record.KeepFailed,
                 FromScene = record.FromScene,
@@ -263,17 +274,36 @@ namespace LostAndFound
             else if (verdict == Verdict.GoHome) GoHome(record);
         }
 
+        private static bool OriginAreaLoaded(Record record) =>
+            Game.SquareLoaded(record.Origin) && (record.OriginAreaPath == null || Game.SceneLoaded(record.OriginAreaPath));
+
+        // A floating item lies in the area of its highest water.
+        private static void ReadWaterArea(Record record, Vector3 position)
+        {
+            Water highest = null;
+            float surface = float.NegativeInfinity;
+            foreach (var water in record.Waters)
+            {
+                if (!Game.WaterLive(water) || Game.SurfaceOf(water) <= surface) continue;
+                highest = water;
+                surface = Game.SurfaceOf(water);
+            }
+            if (highest) record.AreaPath = Game.OwnScenePath(highest.gameObject.scene, position);
+        }
+
         // The last dry places of an item that is being carried or is on the move.
         private static void Trail(Record record, Vector3 position, bool held, float speed, float now)
         {
-            if (!held && speed <= 0.2f) return;
+            if (record.Parked || (!held && speed <= 0.2f)) return;
             if (record.Wet || System.Math.Abs(record.Body.velocity.y) >= 3) return;
             if (!Physics.Raycast(position + Vector3.up * 0.3f, Vector3.down, out var hit, 2.5f, Game.GroundMask, QueryTriggerInteraction.Ignore)) return;
             if (hit.normal.y < 0.7f || hit.collider.attachedRigidbody) return;
             record.Trail.Add(new P3(hit.point.x, hit.point.y, hit.point.z), now);
+            record.AreaPath = Game.OwnScenePath(hit.collider.gameObject.scene, hit.point);
             if (record.OriginSafe) return;
             record.Origin = hit.point;
             record.OriginSafe = true;
+            record.OriginAreaPath = Game.AreaPathAt(record.Origin);
         }
 
         /// <summary>Sends an item home the way its case calls for.</summary>
@@ -292,6 +322,12 @@ namespace LostAndFound
                 Mover.Place(record, record.Origin, record.OriginTurn);
                 record.ReturnedAt = Time.time;
                 record.ReturnTries = 0;
+                // The floor isn't there yet: it waits for the room.
+                if (record.Kept && !record.KeepFailed && record.OriginAreaPath != null && !Game.SceneLoaded(record.OriginAreaPath))
+                {
+                    record.AreaPath = record.OriginAreaPath;
+                    Keep.Park(record);
+                }
             }
             else Mover.Destroy(record);
             record.Clock = 0;
@@ -302,7 +338,7 @@ namespace LostAndFound
         // False when the item was given up on. Counts from when the origin's square is loaded.
         private static bool CheckReturn(Record record, float now)
         {
-            if (!Game.SquareLoaded(record.Origin))
+            if (!OriginAreaLoaded(record))
             {
                 record.ReturnedAt = now;
                 return true;
@@ -318,6 +354,7 @@ namespace LostAndFound
             }
             record.Origin = new Vector3((float)dry.Value.X, (float)dry.Value.Y, (float)dry.Value.Z);
             record.OriginSafe = true;
+            record.OriginAreaPath = Game.AreaPathAt(record.Origin);
             Mover.Place(record, record.Origin, record.OriginTurn);
             record.ReturnedAt = now;
             record.ReturnTries = 1;
@@ -331,6 +368,7 @@ namespace LostAndFound
 
         internal static void GiveUp(Record record)
         {
+            Keep.Unpark(record);
             if (record.Kept && record.Item) Keep.Release(record);
             record.DisposeClaim();
             ByItem.Remove(record.Id);
@@ -349,7 +387,12 @@ namespace LostAndFound
             foreach (var record in DyingNow)
                 ModSafe.Run(Plugin.Instance, "item destroy", () => { if (record.Item) record.Item.networkObject.Destroy(); });
             foreach (var record in ByItem.Values)
-                ModSafe.Run(Plugin.Instance, "item release", () => { if (record.Kept && record.Item && !record.Dying) Keep.Release(record); });
+                ModSafe.Run(Plugin.Instance, "item release", () =>
+                {
+                    if (!record.Item || record.Dying) return;
+                    Keep.Unpark(record);
+                    if (record.Kept) Keep.Release(record);
+                });
             Clear();
         }
 

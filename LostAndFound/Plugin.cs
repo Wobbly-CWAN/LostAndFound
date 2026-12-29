@@ -30,7 +30,7 @@ namespace LostAndFound
         internal static ConfigEntry<bool> Enabled { get; private set; }
         internal static ConfigEntry<int> TimeoutMinutes { get; private set; }
 
-        private static readonly string[] PartNames = { "water", "origin", "barrier" };
+        private static readonly string[] PartNames = { "water", "origin", "barrier", "scenes" };
         private static readonly List<PatchGroup> Parts = new List<PatchGroup>();
 
         /// <summary>For the self-test: the patch groups that are missing or off, "" for none.</summary>
@@ -76,6 +76,7 @@ namespace LostAndFound
             Parts.Add(water);
             Parts.Add(origin);
             Parts.Add(ModPatches.Group(this, PartNames[2], Barrier.Install));
+            Parts.Add(ModPatches.Group(this, PartNames[3], Keep.Install));
             // Without records nothing counts, and without the water part nothing floats.
             ready = water.Active && origin.Active;
 
