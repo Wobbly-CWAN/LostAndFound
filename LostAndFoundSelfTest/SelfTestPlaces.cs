@@ -312,6 +312,14 @@ namespace LostAndFoundSelfTest
             }
         }
 
+        // As the game's own search by type does, a subclass counts.
+        private static bool IsA(Type type, string name)
+        {
+            for (; type != null; type = type.BaseType)
+                if (type.Name == name) return true;
+            return false;
+        }
+
         private IEnumerator FindPlain()
         {
             foreach (var address in new[] { Barrel, Bag })
@@ -321,7 +329,7 @@ namespace LostAndFoundSelfTest
                 if (!prop.Called) continue;
                 var item = prop.Item;
                 yield return Until(() => !Tracker.Fresh.Contains(item), 5f);
-                bool fine = item && !prop.Go.GetComponentsInChildren<Component>().Any(c => c && c.GetType().Name == "WaterObject")
+                bool fine = item && !prop.Go.GetComponentsInChildren<Component>(true).Any(c => c && IsA(c.GetType(), "WaterObject"))
                             && !prop.Go.GetComponent<MuseumArtifact>() && !prop.Go.GetComponent<RespawnPropWhenDestroyed>()
                             && Tracker.Of(item) == null;
                 if (!fine) continue;

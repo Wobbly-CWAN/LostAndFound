@@ -25,7 +25,17 @@ namespace LostAndFoundSelfTest
         private IEnumerator Floats(string what, Spawned item)
         {
             var calm = new Outcome();
-            yield return Until(() => AtSurface(item) && item.Record.Body.velocity.magnitude < 0.3f, 15f, calm);
+            float next = Time.time;
+            yield return Until(() =>
+            {
+                if (Time.time >= next && item.Record != null)
+                {
+                    next = Time.time + 0.25f;
+                    Info($"{what}: {SeaLevel(item.Record.Position) - item.Record.Body.worldCenterOfMass.y:F2} m under the surface, "
+                         + $"speed {item.Record.Body.velocity.magnitude:F2}, t={Time.time:F2}");
+                }
+                return AtSurface(item) && item.Record.Body.velocity.magnitude < 0.3f;
+            }, 15f, calm);
             Check($"{what}: it comes to the surface and calms down", calm.Ok, $"{calm.Seconds:F1} s, {Floating(item)}");
             if (!calm.Ok) yield break;
             var wet = new Outcome();
@@ -37,6 +47,18 @@ namespace LostAndFoundSelfTest
             Check($"{what}: it stays alive at the surface for 10 s", stays.Ok, Floating(item));
         }
 
+        // What the game's water delete goes by, for a prop that outlives it.
+        private void PropState(Spawned prop)
+        {
+            var position = prop.Go.transform.position;
+            var item = prop.Item;
+            object Read(string name) => FieldOf(typeof(DynamicObject), name)?.GetValue(item);
+            string under = TryGround(position, out var ground) ? ground.y.ToString("F2") : "none";
+            Info($"3: prop at {position}, {position.y - SeaLevel(position):F2} m over the surface, ground {under}, no record {Tracker.Of(item) == null}, "
+                 + $"override {Read("bOverrideDestoryInWater")}, countdown {Read("inWaterDestroyCoroutine") != null}, "
+                 + $"mask {(Read("waterMask") as Object) != null}, water objects {(Read("waterObjects") as System.Array)?.Length}");
+        }
+
         private IEnumerator Float()
         {
             if (!Need("3", (hasShore, "SHORE and SEA"), (hasInland, "INLAND"), (artifact != null, "ARTIFACT"), (plain != null, "PLAIN")))
@@ -45,12 +67,28 @@ namespace LostAndFoundSelfTest
             var item = new Spawned();
             yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
             if (item.Record == null) yield break;
-            Mover.Place(item.Record, Under(sea));
+            // Into the sea from above, along the shore and not toward the land.
+            var drop = sea + Vector3.Cross(Vector3.up, landward) * 3;
+            drop.y = SeaLevel(sea) + 1;
             var prop = new Spawned();
-            yield return Make(plain, Under(sea) + Vector3.right * 2, prop, "the plain prop");
+            yield return Make(plain, drop, prop, "the plain prop");
+            var fell = new Outcome();
+            yield return Until(() => prop.Called && (!prop.Go || prop.Go.transform.position.y < SeaLevel(sea)), 5f, fell);
+            Check("3: the plain prop falls into the sea", fell.Ok, prop.Go ? prop.Go.transform.position.ToString() : "destroyed");
             var gone = new Outcome();
-            yield return Until(() => prop.Called && !prop.Go, 15f, gone);
+            float next = Time.time;
+            yield return Until(() =>
+            {
+                if (prop.Go && Time.time >= next)
+                {
+                    next = Time.time + 1;
+                    PropState(prop);
+                }
+                return prop.Called && !prop.Go;
+            }, 12f, gone);
+            if (!gone.Ok && prop.Go) PropState(prop);
             Check("3: the water deletes the plain prop, as vanilla does", gone.Ok, $"{gone.Seconds:F1} s");
+            Mover.Place(item.Record, Under(sea));
             yield return Floats("3", item);
             if (item.Record == null) yield break;
             Info($"3: waters while floating: {item.Record.Waters.Count}, in a mask {item.Record.InMask}");
