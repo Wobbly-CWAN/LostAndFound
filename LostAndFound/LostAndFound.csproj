@@ -5,7 +5,7 @@
     <AssemblyName>LostAndFound</AssemblyName>
     <!-- The name players see. -->
     <Product>Lost and Found</Product>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <!-- Never change this after your first release: settings files and other mods go by it. -->
     <BepInExPluginGuid>cwan.lostandfound</BepInExPluginGuid>
     <!-- The oldest toolkit the mod needs: the package it builds against, MyPluginInfo.TOOLKIT_MIN and the netkan's min_version. -->
