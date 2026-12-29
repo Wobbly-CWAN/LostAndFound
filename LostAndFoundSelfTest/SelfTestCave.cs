@@ -53,6 +53,8 @@ namespace LostAndFoundSelfTest
 
             var home = default(Vector3);
             bool hasHome = false;
+            yield return Go(start);
+            yield return Until(() => TryGround(start, out _), 20f);
             for (int d = 0; d < 8 && !hasHome; d++)
             {
                 var at = start + Quaternion.Euler(0, d * 45, 0) * landward * 45;
