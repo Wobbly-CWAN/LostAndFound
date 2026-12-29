@@ -422,21 +422,11 @@ namespace LostAndFoundSelfTest
             ("MissionCommonComponentDynamicObjectTrigger", new[] { "dynamicObjectDatas", "dynamicObjectPrefabs" }),
         };
 
-        private static FieldInfo FieldOf(Type type, string name)
-        {
-            for (; type != null; type = type.BaseType)
-            {
-                var field = type.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                if (field != null) return field;
-            }
-            return null;
-        }
-
         // Follows a field path, through arrays and lists, down to the asset references at its end.
         private static void Guids(object value, string[] path, int step, ICollection<string> into)
         {
             if (value == null) return;
-            if (value is IEnumerable many && !(value is string))
+            if (TryItems(value, out var many))
             {
                 foreach (var one in many) Guids(one, path, step, into);
                 return;
@@ -449,9 +439,8 @@ namespace LostAndFoundSelfTest
                 if (!string.IsNullOrEmpty(text)) into.Add(ItemRules.Normalize(text));
                 return;
             }
-            var field = FieldOf(value.GetType(), path[step]);
-            if (field == null) throw new MissingFieldException(value.GetType().Name, path[step]);
-            Guids(field.GetValue(value), path, step + 1, into);
+            if (!TryRead(value, path[step], out var next)) throw new MissingFieldException(value.GetType().Name, path[step]);
+            Guids(next, path, step + 1, into);
         }
 
         private IEnumerator List()
@@ -465,7 +454,7 @@ namespace LostAndFoundSelfTest
                     Check("2: the game has the type " + name, false);
                     continue;
                 }
-                var components = Object.FindObjectsOfType(type);
+                var components = FindAll(type);
                 var guids = new HashSet<string>();
                 foreach (var component in components) Guids(component, path, 0, guids);
                 Info($"{name}: {components.Length} components, {guids.Count} prefabs");

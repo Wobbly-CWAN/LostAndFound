@@ -83,7 +83,7 @@ namespace LostAndFoundSelfTest
             {
                 if ((e.Level & (LogLevel.Error | LogLevel.Fatal)) != 0) errors.Add(e.Data?.ToString());
             };
-            Application.LogCallback thrown = (text, trace, type) =>
+            Action<string, string, LogType> thrown = (text, trace, type) =>
             {
                 if (type != LogType.Exception) return;
                 if (trace.Contains("LostAndFound.")) errors.Add(text + "\n" + trace);
@@ -98,7 +98,7 @@ namespace LostAndFoundSelfTest
             // Subscribed after the mod's own handler, so it has run by then.
             ModWorld.Unloading += unloading;
             Plugin.LogLines.LogEvent += mine;
-            Application.logMessageReceived += thrown;
+            var unityLog = HookUnityLog(thrown);
             try
             {
                 var reload = new Outcome();
@@ -113,7 +113,7 @@ namespace LostAndFoundSelfTest
             {
                 ModWorld.Unloading -= unloading;
                 Plugin.LogLines.LogEvent -= mine;
-                Application.logMessageReceived -= thrown;
+                UnhookUnityLog(unityLog);
             }
         }
 

@@ -52,7 +52,7 @@ namespace LostAndFoundSelfTest
         {
             var position = prop.Go.transform.position;
             var item = prop.Item;
-            object Read(string name) => FieldOf(typeof(DynamicObject), name)?.GetValue(item);
+            object Read(string name) => TryRead(item, name, out var value) ? value : null;
             string under = TryGround(position, out var ground) ? ground.y.ToString("F2") : "none";
             Info($"3: prop at {position}, {position.y - SeaLevel(position):F2} m over the surface, ground {under}, no record {Tracker.Of(item) == null}, "
                  + $"override {Read("bOverrideDestoryInWater")}, countdown {Read("inWaterDestroyCoroutine") != null}, "
