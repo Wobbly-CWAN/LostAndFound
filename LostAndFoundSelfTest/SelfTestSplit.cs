@@ -18,6 +18,8 @@ namespace LostAndFoundSelfTest
         {
             var player = Second;
             if (player == null) { Check("14: player 2 is there", false); yield break; }
+            // A player that has just joined has no character for a moment.
+            yield return Until(() => player.Position.HasValue, 30f);
             yield return GoPlayer(player, position);
         }
 
