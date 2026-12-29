@@ -24,6 +24,9 @@ namespace LostAndFound
 
         private static float lastDecide;
 
+        // The queue holds a sweep of the world, whose items may be in water already.
+        private static bool sweeping;
+
         /// <summary>The origin patch group: how the tracker hears of items.</summary>
         internal static void Install(PatchGroup g)
         {
@@ -90,18 +93,35 @@ namespace LostAndFound
             while (Fresh.Count > 0)
             {
                 var item = Fresh.Dequeue();
-                ModSafe.Run(Plugin.Instance, "item record", () => Add(item, now));
+                ModSafe.Run(Plugin.Instance, "item record", () =>
+                {
+                    var record = Add(item, now);
+                    if (record == null || !sweeping) return;
+                    // No new entry call comes for a water it is already in.
+                    Mover.ReadWater(record);
+                    if (record.Waters.Count > 0) record.Item.SetOverrideDestroyInWater(true);
+                });
             }
+            sweeping = false;
         }
 
-        private static void Add(DynamicObject item, float now)
+        /// <summary>The record of an item still in the queue, made on the spot. Null for any other.</summary>
+        internal static Record RecordNow(DynamicObject item)
         {
-            if (!item) return;
+            if (!Fresh.Contains(item)) return null;
+            Add(item, Time.time);
+            return Of(item);
+        }
+
+        // The record it made, null for none.
+        private static Record Add(DynamicObject item, float now)
+        {
+            if (!item) return null;
             int id = item.GetInstanceID();
-            if (Ignored.Contains(id) || ByItem.ContainsKey(id) || !Game.Counts(item)) return;
+            if (Ignored.Contains(id) || ByItem.ContainsKey(id) || !Game.Counts(item)) return null;
             var world = item.GetComponent<WorldDynamicObject>();
             var body = item.GetRigidbody();
-            if (!world || !body) return;
+            if (!world || !body) return null;
 
             var record = new Record { Id = id };
             Bind(record, item, world, body);
@@ -113,6 +133,7 @@ namespace LostAndFound
             record.OriginAreaPath = Game.AreaPathAt(record.Origin);
             ByItem[id] = record;
             if (record.FromScene && Game.IsOriginal(world)) Twins.Find(record);
+            return record;
         }
 
         private static void Bind(Record record, DynamicObject item, WorldDynamicObject world, Rigidbody body)
@@ -379,6 +400,7 @@ namespace LostAndFound
         internal static void Sweep()
         {
             foreach (var item in Object.FindObjectsOfType<DynamicObject>()) Fresh.Enqueue(item);
+            sweeping = true;
         }
 
         /// <summary>Switched off in a world: let go of every item. The water flag stays, so they sink and are never deleted.</summary>
@@ -405,6 +427,7 @@ namespace LostAndFound
             Fresh.Clear();
             Ignored.Clear();
             DyingNow.Clear();
+            sweeping = false;
             lastDecide = 0;
         }
     }

@@ -45,7 +45,7 @@ namespace LostAndFound
         }
 
         // The game's water trigger keeps its own count: an item put inside a water it was already in gets no new entry.
-        private static void ReadWater(Record record)
+        internal static void ReadWater(Record record)
         {
             record.Waters.Clear();
             record.InMask = false;

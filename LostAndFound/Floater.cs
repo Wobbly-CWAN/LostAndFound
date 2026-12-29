@@ -25,7 +25,7 @@ namespace LostAndFound
         private static void EnteredWaterPrefix(DynamicObject __instance, Water __0) =>
             ModSafe.Run(Plugin.Instance, "water entry", () =>
             {
-                var record = Plugin.Active ? Tracker.Of(__instance) : null;
+                var record = Plugin.Active ? (Tracker.Of(__instance) ?? Tracker.RecordNow(__instance)) : null;
                 if (record == null) return;
                 // Before the game reads it, on every entry, and never back to false.
                 __instance.SetOverrideDestroyInWater(true);
