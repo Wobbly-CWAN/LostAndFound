@@ -25,6 +25,8 @@ namespace LostAndFound
         internal string OriginAreaPath;
         /// <summary>The scene of its own the item lies in, null for none.</summary>
         internal string AreaPath;
+        /// <summary>The scene of its own the newest dry trail point is in, null for none.</summary>
+        internal string TrailAreaPath;
 
         /// <summary>Held still while its room is unloaded, and what to give back afterwards.</summary>
         internal bool Parked;

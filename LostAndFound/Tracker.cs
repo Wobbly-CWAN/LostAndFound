@@ -189,6 +189,7 @@ namespace LostAndFound
                 OriginScene = old.OriginScene,
                 OriginAreaPath = old.OriginAreaPath,
                 AreaPath = old.AreaPath,
+                TrailAreaPath = old.TrailAreaPath,
                 Trail = old.Trail,
                 Clock = old.Clock,
                 Rescued = old.Rescued,
@@ -322,10 +323,19 @@ namespace LostAndFound
             if (hit.normal.y < 0.7f || hit.collider.attachedRigidbody) return;
             record.Trail.Add(new P3(hit.point.x, hit.point.y, hit.point.z), now);
             record.AreaPath = Game.OwnScenePath(hit.collider.gameObject.scene, hit.point);
+            record.TrailAreaPath = record.AreaPath;
             if (record.OriginSafe) return;
             record.Origin = hit.point;
             record.OriginSafe = true;
             record.OriginAreaPath = Game.AreaPathAt(record.Origin);
+        }
+
+        // The floor isn't there yet: it waits for the room.
+        private static void ParkIfRoomGone(Record record)
+        {
+            if (!record.Kept || record.KeepFailed || record.OriginAreaPath == null || Game.SceneLoaded(record.OriginAreaPath)) return;
+            record.AreaPath = record.OriginAreaPath;
+            Keep.Park(record);
         }
 
         /// <summary>Sends an item home the way its case calls for.</summary>
@@ -344,12 +354,7 @@ namespace LostAndFound
                 Mover.Place(record, record.Origin, record.OriginTurn);
                 record.ReturnedAt = Time.time;
                 record.ReturnTries = 0;
-                // The floor isn't there yet: it waits for the room.
-                if (record.Kept && !record.KeepFailed && record.OriginAreaPath != null && !Game.SceneLoaded(record.OriginAreaPath))
-                {
-                    record.AreaPath = record.OriginAreaPath;
-                    Keep.Park(record);
-                }
+                ParkIfRoomGone(record);
             }
             else Mover.Destroy(record);
             record.Clock = 0;
@@ -376,8 +381,9 @@ namespace LostAndFound
             }
             record.Origin = new Vector3((float)dry.Value.X, (float)dry.Value.Y, (float)dry.Value.Z);
             record.OriginSafe = true;
-            record.OriginAreaPath = Game.AreaPathAt(record.Origin);
+            record.OriginAreaPath = record.TrailAreaPath;
             Mover.Place(record, record.Origin, record.OriginTurn);
+            ParkIfRoomGone(record);
             record.ReturnedAt = now;
             record.ReturnTries = 1;
             return true;
