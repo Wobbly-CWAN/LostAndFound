@@ -8,7 +8,9 @@ An aa folder is the game's addressables folder, the one with catalog.json: Share
 first: the file is their union, and a prefab's name comes from the first build that has it.
 
 After a game update, run it on the new build and the older ones, diff, commit. Lines of
-kind "hand" already in the out file are carried over. Ids in items-exclude.txt are left out.
+kind "hand" already in the out file are carried over. Ids in items-exclude.txt are left out, and
+one that no build's scan returns is an error: the out file isn't written.
+Kinds: spawn, a mission spawner makes it; deliver, a PlaceItemsAll or a delivery trigger accepts it.
 
 Needs UnityPy (tested with 1.25.4). Reads the game files only. One process, on purpose:
 a pool of UnityPy workers has frozen a desktop before.
@@ -31,6 +33,8 @@ COMPONENTS = {
         ("spawn", lambda d: [x["prefab"] for x in d["spawnItems"]]),
     "MissionCommonComponentPlaceItemsAll":
         ("deliver", lambda d: [g for x in d["placeItemsData"] for g in x["dynamicObjectPrefabs"]]),
+    "MissionCommonComponentDynamicObjectTrigger":
+        ("deliver", lambda d: [g for x in d["dynamicObjectDatas"] for g in x["dynamicObjectPrefabs"]]),
 }
 
 
@@ -198,6 +202,17 @@ def lines_of(path):
     return result
 
 
+def comments_of(path):
+    """(guid, comment) of every line that has a guid."""
+    result = []
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            code, _, comment = line.partition("#")
+            if code.split():
+                result.append((normalize(code.split()[0]), comment.strip()))
+    return result
+
+
 def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
@@ -224,6 +239,10 @@ def main(argv):
               f"{len(excluded & set(items))} excluded" + (f", NOT IN CATALOG: {' '.join(unnamed)}" if unnamed else ""),
               flush=True)
 
+    unmatched = [(guid, name) for guid, name in comments_of(EXCLUDE) if guid not in union]
+    if unmatched:
+        sys.exit("\n".join(f"exclude matches nothing: {guid} {name}" for guid, name in unmatched))
+
     rows = {}
     for guid, (kinds, name) in union.items():
         # An item that is both spawned and accepted is listed as "spawn".
@@ -235,7 +254,7 @@ def main(argv):
 
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write("# Mission items that float and are kept: <asset guid> <kind> <prefab name>\n")
-        f.write("# spawn: a mission spawner makes it. deliver: a delivery trigger accepts it. hand: added by hand.\n")
+        f.write("# spawn: a mission spawner makes it. deliver: a PlaceItemsAll or a delivery trigger accepts it. hand: added by hand.\n")
         f.write("# Written by tools/gen-items.py. Only hand lines survive a rerun.\n")
         f.write(f"# Game versions: {', '.join(versions)}\n")
         for guid in sorted(rows):

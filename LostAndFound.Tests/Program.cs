@@ -184,11 +184,34 @@ Check("Listed is false for another id", !ItemRules.Listed(B));
 string File_(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, name));
 var items = ItemRules.Parse(File_("items.txt"));
 var excluded = ItemRules.Parse(File_("items-exclude.txt"));
-Check("items.txt has more than 20 ids", items.Count > 20);
-Check("items-exclude.txt has ids", excluded.Count > 0);
+Check("items.txt has 105 to 125 ids", items.Count >= 105 && items.Count <= 125);
+Check("items-exclude.txt has 14 ids", excluded.Count == 14);
 Check("the two lists don't overlap", !items.Overlaps(excluded));
 Check("no id is in items.txt twice",
     File_("items.txt").Split('\n').Count(l => l.Trim().Length > 0 && !l.StartsWith("#")) == items.Count);
+
+ItemRules.Load(File_("items.txt"), File_("items-exclude.txt"));
+foreach (var (id, name) in new[]
+{
+    ("772bea0f121b2fe4c95ecba59f993b01", "Bobblehead_Alien"),
+    ("a697dec07fa57ad4fa0a5896b0d90ce1", "Rocket_FuelCell"),
+    ("3d98189a7438260468b2dcf189549aff", "FormulaWobbly_SteeringWheel"),
+    ("f35cb0ce8be852441a6c295c48a42c1d", "Transporter_Obelisk_Key_1"),
+    ("7b65398db8a8f0f41a481f3800d0b065", "PropShop_LargeCake"),
+    ("cdad8895c75121b43bc7dd2a06fc1d3e", "GolfKey"),
+})
+    Check(name + " is listed", ItemRules.Listed(id));
+const string Fries = "8f9cf1741639184429dce81d15c747ea", Dumpster = "4e3b8318a9112f24d84095e1a4d96ae0";
+Check("PropShop_Fries is not listed", !ItemRules.Listed(Fries));
+Check("dumpster_mesh is not listed", !ItemRules.Listed(Dumpster));
+
+const string GolfKey = "cdad8895c75121b43bc7dd2a06fc1d3e";
+Check("an artifact counts", ItemRules.Counts(true, false, B));
+Check("a marked item counts", ItemRules.Counts(false, true, B));
+Check("a listed item counts", ItemRules.Counts(false, false, GolfKey));
+Check("anything else doesn't count", !ItemRules.Counts(false, false, B));
+Check("an excluded item doesn't count", !ItemRules.Counts(false, false, Fries));
+Check("an excluded item with the mark counts", ItemRules.Counts(false, true, Fries));
 
 Console.WriteLine(failed == 0 ? $"all {passed} tests passed" : $"{failed} failed, {passed} passed");
 return failed == 0 ? 0 : 1;

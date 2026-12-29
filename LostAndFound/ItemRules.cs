@@ -26,6 +26,9 @@ namespace LostAndFound
 
         internal static bool Listed(string guid) => Items.Contains(Normalize(guid));
 
+        /// <summary>Whether an item is one the mod looks after. The exclude list isn't consulted here.</summary>
+        internal static bool Counts(bool artifact, bool marked, string assetId) => artifact || marked || Listed(assetId);
+
         /// <summary>The ids of one list file. A malformed line throws a FormatException with its number.</summary>
         internal static HashSet<string> Parse(string text)
         {

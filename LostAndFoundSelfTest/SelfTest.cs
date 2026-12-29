@@ -26,7 +26,8 @@ namespace LostAndFoundSelfTest
             Check("every part hooked the game", off.Length == 0, off);
             int listed = ItemRules.Items.Count, excluded = ItemRules.Excluded.Count;
             Check("the item lists parsed", listed > 0 && excluded > 0, listed + " listed, " + excluded + " excluded");
-            Check("more than 20 ids are listed", listed > 20, listed.ToString());
+            Check("at least 100 ids are listed", listed >= 100, listed.ToString());
+            Check("14 ids are excluded", excluded == 14, excluded.ToString());
         }
     }
 }

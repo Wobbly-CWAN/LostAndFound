@@ -1,8 +1,16 @@
-# Shop goods the game's delivery triggers accept but that can be bought again. Kept out of items.txt.
-# Written by hand. One asset guid per line, with its prefab name in a comment.
-75a95539b08a8af498aa4835f1a66690  # PropShop_CoffeeCup
-ddadf63de2146f4449f01b135f7b935a  # PropShop_Bread
-2ade65f406f5a3c4aa3224ce9771dc30  # PropShop_CatFood
-07eb3c2d19b9368458e8594402c159fc  # PropShop_JamJar
-e53ded88fb7e8f24b993752389a69b88  # ShoppingTrolly
-599af0c348bfe1d4aa74c374f5fdf42e  # ShoppingTrolly_Dynamic
+# Prefabs the delivery triggers accept that are left out: shop goods and street furniture. Kept out of items.txt.
+# Written by hand. One asset guid per line, with its prefab name and the reason in a comment.
+75a95539b08a8af498aa4835f1a66690  # PropShop_CoffeeCup: shop good, Coffee, 10 (PropShop_Cup in 0.9.6.5)
+ddadf63de2146f4449f01b135f7b935a  # PropShop_Bread: shop good, Bread, 10
+2ade65f406f5a3c4aa3224ce9771dc30  # PropShop_CatFood: shop good, CatFood, 10
+07eb3c2d19b9368458e8594402c159fc  # PropShop_JamJar: shop good, Space_JamJar, 10
+e53ded88fb7e8f24b993752389a69b88  # ShoppingTrolly: street furniture, every supermarket has rows of them
+599af0c348bfe1d4aa74c374f5fdf42e  # ShoppingTrolly_Dynamic: street furniture, same
+8f9cf1741639184429dce81d15c747ea  # PropShop_Fries: shop good, Fries, 10
+25e80ad8526924d4dbaaa6ee81c90690  # PropShop_IceCreamTub: shop good, IceCreamTub, 10
+f8d2e5a6eb787674fac568e9c0718281  # PropShop_BottleWater: shop good, BottleWater, 10
+e137aae8882d9214d868ce504e14fa3a  # Space_PropShop_EnergyDrink: shop good, Space_EnergyDrink, 10
+06e27bdfa7b959647bfafb221b042ed2  # Space_PropShop_Stereo: shop good, Space_Stereo, 10
+430f582dd637dca499c9a3d9a24213c0  # SpaceDiner_Drink_Milkshake: shop good, Space_Milkshake, 10
+b5ab517b442fe234b91115af2447bd52  # Space_Trumpet_Dynamic: shop good, Space_Trumpet, 15
+4e3b8318a9112f24d84095e1a4d96ae0  # dumpster_mesh: street furniture, a dumpster stands in every alley
