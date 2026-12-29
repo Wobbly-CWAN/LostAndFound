@@ -321,6 +321,8 @@ namespace LostAndFound
             if (record.Wet || System.Math.Abs(record.Body.velocity.y) >= 3) return;
             if (!Physics.Raycast(position + Vector3.up * 0.3f, Vector3.down, out var hit, 2.5f, Game.GroundMask, QueryTriggerInteraction.Ignore)) return;
             if (hit.normal.y < 0.7f || hit.collider.attachedRigidbody) return;
+            // A carried item never reads as wet: the ground under it may be a sea floor.
+            if (ModWorld.WaterDepth(hit.point) > 0) return;
             record.Trail.Add(new P3(hit.point.x, hit.point.y, hit.point.z), now);
             record.AreaPath = Game.OwnScenePath(hit.collider.gameObject.scene, hit.point);
             record.TrailAreaPath = record.AreaPath;
