@@ -57,7 +57,9 @@ namespace LostAndFound
                 var record = waiting.Record;
                 // Gone, or given up on, since it hit.
                 if (!record.Item) continue;
-                record.Body.isKinematic = waiting.WasKinematic;
+                // Parked meanwhile: the park gives it back.
+                if (record.Parked) record.ParkKinematic = waiting.WasKinematic;
+                else record.Body.isKinematic = waiting.WasKinematic;
                 if (record.Dying || Tracker.Of(record.Item) != record) continue;
                 if (!ModSafe.Run(Plugin.Instance, "rescue", () => Rescue(record, waiting.Contact)))
                     ModSafe.Run(Plugin.Instance, "item give up", () => Tracker.GiveUp(record));
@@ -96,7 +98,12 @@ namespace LostAndFound
         internal static void TurnOff()
         {
             foreach (var waiting in Queue)
-                if (waiting.Record.Item) waiting.Record.Body.isKinematic = waiting.WasKinematic;
+            {
+                var record = waiting.Record;
+                if (!record.Item) continue;
+                if (record.Parked) record.ParkKinematic = waiting.WasKinematic;
+                else record.Body.isKinematic = waiting.WasKinematic;
+            }
             Clear();
         }
 
