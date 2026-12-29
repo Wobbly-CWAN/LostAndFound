@@ -15,4 +15,4 @@ Needs the .NET SDK 10 or newer for the tests, and no game files.
 
 ## License
 
-See [LICENSE](LICENSE).
+[LGPL-3.0](LICENSE).

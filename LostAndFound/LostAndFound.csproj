@@ -15,5 +15,10 @@
     <!-- Private game members are reached by reflection only and listed in compat/reflect.txt. -->
     <GameIgnoresAccessChecks>false</GameIgnoresAccessChecks>
   </PropertyGroup>
+  <!-- The item lists, written by tools/gen-items.py (items-exclude.txt by hand). -->
+  <ItemGroup>
+    <EmbeddedResource Include="items.txt" LogicalName="items.txt" />
+    <EmbeddedResource Include="items-exclude.txt" LogicalName="items-exclude.txt" />
+  </ItemGroup>
   <!-- Game types by assembly name, on both editions: <ItemGroup><GameReference Include="Game" /></ItemGroup> -->
 </Project>

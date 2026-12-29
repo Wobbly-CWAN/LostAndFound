@@ -4,7 +4,7 @@ identifier: LostAndFound
 name: 'Lost and Found'
 abstract: 'Mission items and artifacts float instead of sinking, are kept when their area unloads, and go back to their place after being lost for a while.'
 author: 'Wobbly-CWAN'
-license: 0BSD
+license: LGPL-3.0
 game_version_min: '0.9'
 game_version_max: '1.2'
 tags:

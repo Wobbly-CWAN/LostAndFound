@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using BepInEx;
@@ -42,9 +43,17 @@ namespace LostAndFound
             Enabled = BindConfig("General", "Enabled", true, "Keep lost mission items and artifacts. The host's setting counts.");
             TimeoutMinutes = BindConfig("General", "TimeoutMinutes", 5, "Minutes until a lost item goes back to its place. The host's setting counts.");
 
+            ItemRules.Load(Resource("items.txt"), Resource("items-exclude.txt"));
+
             foreach (var name in PartNames) Parts.Add(ModPatches.Group(this, name, g => { }));
 
             Page.Add(this);
+        }
+
+        private static string Resource(string name)
+        {
+            using (var reader = new StreamReader(typeof(Plugin).Assembly.GetManifestResourceStream(name)))
+                return reader.ReadToEnd();
         }
     }
 }

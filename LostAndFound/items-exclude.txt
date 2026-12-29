@@ -1,0 +1,8 @@
+# Shop goods the game's delivery triggers accept but that can be bought again. Kept out of items.txt.
+# Written by hand. One asset guid per line, with its prefab name in a comment.
+75a95539b08a8af498aa4835f1a66690  # PropShop_CoffeeCup
+ddadf63de2146f4449f01b135f7b935a  # PropShop_Bread
+2ade65f406f5a3c4aa3224ce9771dc30  # PropShop_CatFood
+07eb3c2d19b9368458e8594402c159fc  # PropShop_JamJar
+e53ded88fb7e8f24b993752389a69b88  # ShoppingTrolly
+599af0c348bfe1d4aa74c374f5fdf42e  # ShoppingTrolly_Dynamic

@@ -24,6 +24,9 @@ namespace LostAndFoundSelfTest
             if (!loaded) yield break;
             string off = Plugin.PartsOff();
             Check("every part hooked the game", off.Length == 0, off);
+            int listed = ItemRules.Items.Count, excluded = ItemRules.Excluded.Count;
+            Check("the item lists parsed", listed > 0 && excluded > 0, listed + " listed, " + excluded + " excluded");
+            Check("more than 20 ids are listed", listed > 20, listed.ToString());
         }
     }
 }
