@@ -8,6 +8,11 @@
   <ItemGroup>
     <Compile Include="../LostAndFound/Texts.cs" Link="Texts.cs" />
     <Compile Include="../LostAndFound/ItemRules.cs" Link="ItemRules.cs" />
+    <Compile Include="../LostAndFound/Tuning.cs" Link="Tuning.cs" />
+    <Compile Include="../LostAndFound/FloatMath.cs" Link="FloatMath.cs" />
+    <Compile Include="../LostAndFound/Clock.cs" Link="Clock.cs" />
+    <Compile Include="../LostAndFound/DryTrail.cs" Link="DryTrail.cs" />
+    <Compile Include="../LostAndFound/ShorePlan.cs" Link="ShorePlan.cs" />
     <None Include="../LostAndFound/items.txt;../LostAndFound/items-exclude.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
