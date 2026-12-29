@@ -232,9 +232,9 @@ namespace LostAndFoundSelfTest
             {
                 TryGround(inland + toward * (step / 10f), out var at);
                 Mover.Place(item.Record, at);
-                // Moving, or no dry point is stored.
-                item.Record.Body.velocity = toward.normalized;
-                yield return Wait(0.6f);
+                // Moving at every frame: a dry point is only stored when the mod's half-second tick sees motion,
+                // and ground friction stops a single push within a few frames.
+                yield return Until(() => { item.Record.Body.velocity = toward.normalized; return false; }, 0.6f);
             }
             Info($"5: a dry point is stored: {item.Record.Trail.Newest.HasValue}");
 
