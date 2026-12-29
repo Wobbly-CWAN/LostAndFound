@@ -23,6 +23,8 @@ namespace LostAndFound
             root.position = point + Vector3.up * (Game.HeightOf(item) / 2 + 0.1f);
             if (rotation.HasValue) root.rotation = rotation.Value;
             Physics.SyncTransforms();
+            // Into an unloaded square it is pinned now, not when the game's manager gets to it.
+            record.World.ManagerUpdate();
             ReadWater(record);
             record.AreaPath = Game.AreaPathAt(point);
         }
