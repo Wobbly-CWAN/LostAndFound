@@ -20,6 +20,6 @@
     <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll" Private="false" />
     <ProjectReference Include="../LostAndFound/LostAndFound.csproj" Private="false" />
     <!-- The test base class uses the game's types in its signatures, so the compiler needs these. -->
-    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager" />
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity" />
   </ItemGroup>
 </Project>
