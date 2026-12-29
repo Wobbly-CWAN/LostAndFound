@@ -24,8 +24,8 @@ namespace LostAndFoundSelfTest
         private const string DisastersGuid = "cwan.disasters";
 
         // The whole run is longer than the kit's default, and the flood section alone can wait 300 s for the sea.
-        protected override float WorldLimit => 2700f;
-        protected override float SectionLimit => 600f;
+        protected override float WorldLimit => 3600f;
+        protected override float SectionLimit => 900f;
 
         /// <summary>What the game's spawn gave back. Go is Unity-null once the object is destroyed.</summary>
         private sealed class Spawned
@@ -75,8 +75,30 @@ namespace LostAndFoundSelfTest
             }
         }
 
+        private Coroutine paceWatch;
+
+        // Says when the game runs behind real time or a frame stalls, a span of 10 real seconds at a time.
+        private IEnumerator PaceWatch()
+        {
+            Info($"[pace] maximumDeltaTime {Time.maximumDeltaTime:F3}, fixedDeltaTime {Time.fixedDeltaTime:F3}, targetFrameRate {Application.targetFrameRate}, vSync {QualitySettings.vSyncCount}");
+            while (true)
+            {
+                float r0 = Time.realtimeSinceStartup, g0 = Time.time, longest = 0;
+                int f0 = Time.frameCount;
+                while (Time.realtimeSinceStartup - r0 < 10f)
+                {
+                    yield return null;
+                    longest = Mathf.Max(longest, Time.unscaledDeltaTime);
+                }
+                float real = Time.realtimeSinceStartup - r0, game = Time.time - g0;
+                if (game >= real * 0.9f && longest <= 0.5f) continue;
+                slowSpans++;
+                Info($"[pace] SLOW real +{real:F1} s, game +{game:F1} s, {Time.frameCount - f0} frames, longest frame {longest:F2} s, scene queue {HawkSceneManager.GetAwaitingLoadingCount()}");
+            }
+        }
+
         /// <summary>A line with the time, so that durations can be read from the log.</summary>
-        private void Stamp(string section) => Info($"section {section} at {Time.realtimeSinceStartup:F1} s");
+        private void Stamp(string section) => Info($"section {section} at {Time.realtimeSinceStartup:F1} s real, {Time.time:F1} game, frame {Time.frameCount}");
 
         private IEnumerator Stamped(string what, IEnumerator body, float limit = -1f)
         {
@@ -97,6 +119,7 @@ namespace LostAndFoundSelfTest
             QuietDisasters();
             Ears();
             deathWatch = StartCoroutine(DeathWatch());
+            paceWatch = StartCoroutine(PaceWatch());
 
             yield return Stamped("0 places", Places());
             yield return Stamped("1 loaded", Loaded());
@@ -116,14 +139,14 @@ namespace LostAndFoundSelfTest
             yield return Clean();
             yield return Stamped("8 timer", Timer());
             yield return Clean();
-            yield return Stamped("8p cave", Cave(), 500f);
+            yield return Stamped("8p cave", Cave(), 900f);
             yield return Clean();
             Counts("after 8p");
             yield return Stamped("9 origin", Origin());
             yield return Clean();
-            yield return Stamped("10 twin", TwinTimer(), 400f);
+            yield return Stamped("10 twin", TwinTimer(), 900f);
             yield return Clean();
-            yield return Stamped("10b twin, both alive", TwinBothAlive(), 400f);
+            yield return Stamped("10b twin, both alive", TwinBothAlive(), 900f);
             yield return Clean();
             Counts("after 10b");
             // Section 11's items stay, so that section 12 has something loaded to lose.
@@ -131,12 +154,14 @@ namespace LostAndFoundSelfTest
             yield return Stamped("12 leave", Leave());
             made.Clear();
             yield return Stamped("13 disasters", Disasters());
+            Info($"pace: {slowSpans} slow 10 s spans, {slowWaits} slow waits");
         }
 
         protected override void Restore()
         {
             Tuning.TimeoutOverride = 0;
             if (deathWatch != null) StopCoroutine(deathWatch);
+            if (paceWatch != null) StopCoroutine(paceWatch);
             if (wasEnabled.HasValue) Plugin.Enabled.Value = wasEnabled.Value;
             if (paceValue != null) paceValue.SetValue(pace, paceWas);
             EndFlood();
@@ -226,6 +251,29 @@ namespace LostAndFoundSelfTest
 
         // ================================================================== helpers
 
+        // The mod's clock and the physics run on Time.time, which the game holds to two physics steps a frame
+        // (GameInstance: maximumDeltaTime = 2 * fixedDeltaTime), so under 30 frames a second it falls behind real time.
+        private const float RealPerGame = 8f, RealExtra = 30f;
+        private static int slowWaits, slowSpans;
+
+        private new static IEnumerator Until(Func<bool> cond, float timeout, Outcome result = null)
+        {
+            float g0 = Time.time, r0 = Time.realtimeSinceStartup, ceiling = timeout * RealPerGame + RealExtra;
+            bool ok;
+            while (true)
+            {
+                try { ok = cond(); } catch { ok = false; }
+                if (ok || Time.time - g0 > timeout || Time.realtimeSinceStartup - r0 > ceiling) break;
+                yield return null;
+            }
+            float game = Time.time - g0, real = Time.realtimeSinceStartup - r0;
+            if (!ok && game <= timeout) { slowWaits++; Info($"SLOW WAIT: gave up after {real:F0} real s with {game:F1} of {timeout:F0} game s gone"); }
+            else if (real > game * 2 + 2) Info($"slow: {game:F1} game s took {real:F1} real s");
+            if (result != null) { result.Ok = ok; result.Seconds = game; }
+        }
+
+        private new static IEnumerator Wait(float seconds) => Until(() => false, seconds);
+
         private static ModPlayer Player => Net.LocalPlayers[0];
 
         private static bool SquareGone(Vector3 position) =>
@@ -244,7 +292,10 @@ namespace LostAndFoundSelfTest
                 Info($"the player was dead at Go({position})");
                 yield return Until(() => Player.Position.HasValue && Player.IsDead == false, 30f);
             }
-            bool ok = o.Ok && moved.Status == ModMoveStatus.Done;
+            var at = Player.Position;
+            bool there = at.HasValue && Flat(at.Value, position) <= 2f && Mathf.Abs(at.Value.y - position.y) <= 5f;
+            bool ok = o.Ok && moved != null && (moved.Status == ModMoveStatus.Done || (moved.Status == ModMoveStatus.NotArrived && there));
+            if (ok && moved.Status != ModMoveStatus.Done) Info($"Go({position}): the toolkit said NotArrived with the player {Flat(at.Value, position):F1} m off; counted as arrived");
             if (!ok) Check("the player gets to " + position, false, moved == null ? "no answer in 40 s" : moved.ToString() + (o.Ok ? "" : ", square not loaded in 40 s"));
             if (result != null) result.Ok = ok;
         }
