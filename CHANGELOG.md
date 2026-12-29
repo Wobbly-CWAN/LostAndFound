@@ -10,4 +10,4 @@
 - A kill barrier no longer destroys them. They are put on solid ground nearby, or sent back.
 - The host's game runs it, and only the host needs it.
 
-Game versions: 1.2 on Steam.
+Game versions: 1.0, 1.1 and 1.2 on Steam.

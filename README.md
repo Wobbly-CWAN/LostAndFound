@@ -4,10 +4,10 @@ A Wobbly Life mod for mission items and museum artifacts. Drop one in the sea an
 
 ## What you need
 
-- Wobbly Life on Steam, game version 1.2
+- Wobbly Life on Steam, game version 1.0, 1.1 or 1.2
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.7.0 or later. CWAN installs both for you.
 
-The game versions 1.1, 1.0 and 0.9.6.5 haven't been tested with this mod yet, and there is no Game Pass version.
+Game version 0.9.6.5 is untested: the mod's in-game test hasn't passed there yet. There is no Game Pass version.
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/LostAndFound/LostAndFound.dll`.
 

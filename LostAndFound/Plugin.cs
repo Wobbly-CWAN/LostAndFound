@@ -20,7 +20,7 @@ namespace LostAndFound
     [BepInDependency(ModdingToolkitPlugin.PluginGuid, MyPluginInfo.TOOLKIT_MIN)]
     [ModNetwork(NetworkSide.Host)]
     // Only builds that have passed the self-test in the game.
-    [TestedGameVersions("1.2.0.0")]
+    [TestedGameVersions("1.2.0.0", "1.1.0.0", "1.0.0.3")]
     public class Plugin : ToolkitMod
     {
         internal static Plugin Instance { get; private set; }

@@ -4,8 +4,9 @@ name: 'Lost and Found'
 abstract: 'Artifacts and mission items float instead of sinking. Leave one behind and it goes back to where you found it.'
 author: 'Wobbly-CWAN'
 license: LGPL-3.0
-# Only what has passed the self-test in the game. Older builds are added as their runs pass.
-game_version: '1.2'
+# Only what has passed the self-test in the game.
+game_version_min: '1.0'
+game_version_max: '1.2'
 tags:
   - plugin
 resources:
