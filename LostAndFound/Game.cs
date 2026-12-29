@@ -47,6 +47,7 @@ namespace LostAndFound
         // By path: a scene that is loaded again has a new handle.
         internal static bool SceneLoaded(string path)
         {
+            if (Keep.Leaving.Contains(path)) return false;
             var scene = SceneManager.GetSceneByPath(path);
             return scene.IsValid() && scene.isLoaded;
         }

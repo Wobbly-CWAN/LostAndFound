@@ -59,6 +59,7 @@ namespace LostAndFound
         internal static void Tick()
         {
             float now = Time.time;
+            Keep.SweepLeaving();
             FinishDying();
             Drain(now);
             Bury(now);
@@ -427,6 +428,7 @@ namespace LostAndFound
             Fresh.Clear();
             Ignored.Clear();
             DyingNow.Clear();
+            Keep.Leaving.Clear();
             sweeping = false;
             lastDecide = 0;
         }

@@ -15,14 +15,31 @@ namespace LostAndFound
                 prefix: new HarmonyMethod(typeof(Keep), nameof(UnloadScenePrefix)));
         }
 
+        /// <summary>Scenes asked to unload and not yet gone: the game takes a sub scene apart over many frames.</summary>
+        internal static readonly System.Collections.Generic.HashSet<string> Leaving = new System.Collections.Generic.HashSet<string>();
+
+        /// <summary>Every frame: a path leaves the set once its scene has really gone.</summary>
+        internal static void SweepLeaving()
+        {
+            if (Leaving.Count == 0) return;
+            Leaving.RemoveWhere(path =>
+            {
+                var scene = SceneManager.GetSceneByPath(path);
+                return !(scene.IsValid() && scene.isLoaded);
+            });
+        }
+
         // The scene is still whole here. The game's method always runs.
-        private static void UnloadScenePrefix(LoadUnloadSceneData __0) =>
+        private static void UnloadScenePrefix(WorldManager __instance, LoadUnloadSceneData __0) =>
             ModSafe.Run(Plugin.Instance, "room unload", () =>
             {
                 if (!Plugin.Active || __0 == null) return;
+                // The game unloads nothing then.
+                if (!__instance.IsSpecialSceneLoaded(__0)) return;
                 var scene = __0.GetLoadedScene();
                 if (!scene.IsValid() || string.IsNullOrEmpty(scene.path)) return;
                 var path = scene.path;
+                Leaving.Add(path);
                 foreach (var record in Tracker.ByItem.Values)
                 {
                     if (!record.Item || record.Dying || record.Parked || !record.Kept || record.KeepFailed
