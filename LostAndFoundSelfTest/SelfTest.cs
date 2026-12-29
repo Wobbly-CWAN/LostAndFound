@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using BepInEx.Configuration;
 using BepInEx;
 using HarmonyLib;
 using HawkNetworking;
@@ -32,6 +34,7 @@ namespace LostAndFoundSelfTest
         {
             internal bool Called;
             internal GameObject Go;
+            internal string NetId;
             internal DynamicObject Item => Go ? Go.GetComponent<DynamicObject>() : null;
             internal Record Record => Tracker.Of(Item);
         }
@@ -41,6 +44,14 @@ namespace LostAndFoundSelfTest
         private static readonly List<string> Told = new List<string>();
         // The mod's own log lines.
         private static readonly List<string> Said = new List<string>();
+        // The mod's warnings and errors.
+        private static readonly List<string> Bad = new List<string>();
+        // Who got a feed line.
+        private static readonly List<object> ToldWho = new List<object>();
+
+        private ConfigEntry<bool> mute, muteCheck, onlySplit;
+        private ConfigEntry<int> mpTimeout;
+        private ConfigEntry<string> only;
         private EventHandler<BepInEx.Logging.LogEventArgs> said;
 
         private bool? wasEnabled;
@@ -109,6 +120,33 @@ namespace LostAndFoundSelfTest
             return Guard(what, body, limit);
         }
 
+        // Both sides of a network run. No Lost and Found type here: a guest has no mod.
+        private void Awake()
+        {
+            mute = BindConfig("SelfTest", "Mute", true, "Keep the game silent for the whole run.");
+            muteCheck = BindConfig("SelfTest", "MuteCheck", false, "Unmute for 8 s at the end of section 14, so that a recording can prove the meter.");
+            onlySplit = BindConfig("SelfTest", "OnlySplit", false, "Run only sections 0, 1 and 14.");
+            mpTimeout = BindConfig("SelfTest", "MpTimeout", 20, "Seconds for the mod's timeout in the split-screen and network sections that wait for it.");
+            only = BindConfig("SelfTest", "Only", "", "Network sections to run, e.g. N0,N1. Empty for all.");
+            Mute.Install(Info, mute.Value);
+        }
+
+        private void SetUpMod()
+        {
+            Tuning.TimeoutOverride = 300;
+            wasEnabled = Plugin.Enabled.Value;
+            Plugin.Enabled.Value = true;
+            QuietDisasters();
+            Ears();
+            said = (_, e) =>
+            {
+                Said.Add(e.Data?.ToString());
+                if ((e.Level & (BepInEx.Logging.LogLevel.Warning | BepInEx.Logging.LogLevel.Error | BepInEx.Logging.LogLevel.Fatal)) != 0)
+                    Bad.Add(e.Data?.ToString());
+            };
+            Plugin.LogLines.LogEvent += said;
+        }
+
         protected override IEnumerator WorldChecks()
         {
             if (!PluginLoaded("cwan.lostandfound"))
@@ -116,18 +154,19 @@ namespace LostAndFoundSelfTest
                 yield return Stamped("1 loaded", Loaded());
                 yield break;
             }
-            Tuning.TimeoutOverride = 300;
-            wasEnabled = Plugin.Enabled.Value;
-            Plugin.Enabled.Value = true;
-            QuietDisasters();
-            Ears();
-            said = (_, e) => Said.Add(e.Data?.ToString());
-            Plugin.LogLines.LogEvent += said;
+            SetUpMod();
             deathWatch = StartCoroutine(DeathWatch());
             paceWatch = StartCoroutine(PaceWatch());
 
             yield return Stamped("0 places", Places());
             yield return Stamped("1 loaded", Loaded());
+            if (onlySplit.Value)
+            {
+                yield return Clean();
+                yield return Stamped("14 split", Split(), 2400f);
+                Info($"pace: {slowSpans} slow 10 s spans, {slowWaits} slow waits");
+                yield break;
+            }
             yield return Stamped("2 list", List());
             yield return Clean();
             yield return Stamped("3 float", Float());
@@ -162,10 +201,22 @@ namespace LostAndFoundSelfTest
             yield return Stamped("12 leave", Leave());
             made.Clear();
             yield return Stamped("13 disasters", Disasters());
+            yield return Clean();
+            yield return Stamped("14 split", Split(), 2400f);
             Info($"pace: {slowSpans} slow 10 s spans, {slowWaits} slow waits");
         }
 
+        // A guest without the mod gets here too: nothing that names a mod type may be in this method.
         protected override void Restore()
+        {
+            if (PluginLoaded("cwan.lostandfound")) RestoreMod();
+            EndFlood();
+            RemoveBarrier();
+            RemoveMask();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void RestoreMod()
         {
             Tuning.TimeoutOverride = 0;
             if (deathWatch != null) StopCoroutine(deathWatch);
@@ -173,9 +224,6 @@ namespace LostAndFoundSelfTest
             if (said != null) Plugin.LogLines.LogEvent -= said;
             if (wasEnabled.HasValue) Plugin.Enabled.Value = wasEnabled.Value;
             if (paceValue != null) paceValue.SetValue(pace, paceWas);
-            EndFlood();
-            RemoveBarrier();
-            RemoveMask();
         }
 
         private IEnumerator Loaded()
@@ -221,9 +269,11 @@ namespace LostAndFoundSelfTest
             Check("the feed can be listened to", ears.Active, ears.Error);
         }
 
-        private static void Heard(object __0, string __3)
+        private static void Heard(object __0, object __1, string __3)
         {
-            if (ReferenceEquals(__0, Plugin.Instance)) Told.Add(__3);
+            if (!ReferenceEquals(__0, Plugin.Instance)) return;
+            Told.Add(__3);
+            ToldWho.Add(__1);
         }
 
         // ================================================================== what only a game run can show
@@ -289,20 +339,22 @@ namespace LostAndFoundSelfTest
         private static bool SquareGone(Vector3 position) =>
             !UnitySingleton<WorldManager>.Instance.IsChunkLoaded(WorldManager.WorldToChunkSpace(position));
 
-        private IEnumerator Go(Vector3 position, Outcome result = null)
+        private IEnumerator Go(Vector3 position, Outcome result = null) => GoPlayer(Player, position, result);
+
+        private IEnumerator GoPlayer(ModPlayer who, Vector3 position, Outcome result = null)
         {
             ModMoveResult moved = null;
             var o = new Outcome();
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 moved = null;
-                Player.Teleport(this, position + Vector3.up * 0.2f, null, r => moved = r);
+                who.Teleport(this, position + Vector3.up * 0.2f, null, r => moved = r);
                 yield return Until(() => moved != null && (moved.Status == ModMoveStatus.Dead || !SquareGone(position)), 40f, o);
                 if (attempt > 0 || moved == null || moved.Status != ModMoveStatus.Dead) break;
                 Info($"the player was dead at Go({position})");
-                yield return Until(() => Player.Position.HasValue && Player.IsDead == false, 30f);
+                yield return Until(() => who.Position.HasValue && who.IsDead == false, 30f);
             }
-            var at = Player.Position;
+            var at = who.Position;
             bool there = at.HasValue && Flat(at.Value, position) <= 2f && Mathf.Abs(at.Value.y - position.y) <= 5f;
             bool ok = o.Ok && moved != null && (moved.Status == ModMoveStatus.Done || (moved.Status == ModMoveStatus.NotArrived && there));
             if (ok && moved.Status != ModMoveStatus.Done) Info($"Go({position}): the toolkit said NotArrived with the player {Flat(at.Value, position):F1} m off; counted as arrived");
@@ -318,6 +370,8 @@ namespace LostAndFoundSelfTest
                             {
                                 if (!b) return;
                                 into.Go = b.gameObject;
+                                var spawned = b.GetComponent<DynamicObject>();
+                                if (spawned && spawned.networkObject != null) into.NetId = spawned.networkObject.GetNetworkID().ToString();
                                 into.Called = true;
                                 made.Add(b.gameObject);
                                 everMade.Add(b.gameObject);

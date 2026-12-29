@@ -286,9 +286,6 @@ namespace LostAndFoundSelfTest
                 .OrderBy(o => Vector3.Distance(o.transform.position, at))
                 .FirstOrDefault();
 
-        private static string AddressOf(DynamicObject item) =>
-            HawkNetworkManager.DefaultInstance.GetNetworkAssetReference(item.GetAssetId()).AssetGUID;
-
         private IEnumerator FindArtifact()
         {
             foreach (var place in new[] { RingPlace, FlyTrapPlace })
