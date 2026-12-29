@@ -61,6 +61,16 @@ namespace LostAndFound
                 if (record.Dying || Tracker.Of(record.Item) != record) continue;
                 if (!ModSafe.Run(Plugin.Instance, "rescue", () => Rescue(record, waiting.Contact)))
                     ModSafe.Run(Plugin.Instance, "item give up", () => Tracker.GiveUp(record));
+                // Given up on: the barrier's own end for it, which also lets a marked item respawn.
+                ModSafe.Run(Plugin.Instance, "barrier destroy", () =>
+                {
+                    var item = record.Item;
+                    if (!item || record.Dying || Tracker.Of(item) == record) return;
+                    var net = item.networkObject;
+                    if (net == null) return;
+                    net.Destroy();
+                    item.gameObject.SetActive(false);
+                });
                 return;
             }
         }
