@@ -261,7 +261,9 @@ namespace LostAndFoundSelfTest
                 var back = new Outcome();
                 yield return Until(() => OriginalAt(twin.Address, twin.P, AtP), 30f, back);
                 Check("10b: a fresh original is at P", back.Ok, $"{back.Seconds:F1} s");
-                Check("10b: the mod saw the fresh original", Said.Any(s => s != null && s.Contains("a fresh original appeared")), string.Join(" | ", Said.ToArray()));
+                var noted = new Outcome();
+                yield return Until(() => Said.Any(s => s != null && s.Contains("a fresh original appeared")), 5f, noted);
+                Check("10b: the mod saw the fresh original", noted.Ok, string.Join(" | ", Said.ToArray()));
                 var seen = new Outcome();
                 yield return Until(() => twin.Copy.Record != null && Twins.Alive(twin.Copy.Record), 5f, seen);
                 Check("10b: the copy knows its twin", seen.Ok, Where(twin.Copy));
