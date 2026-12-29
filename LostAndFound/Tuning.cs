@@ -8,13 +8,9 @@ namespace LostAndFound
     {
         // Home and the clock
         internal const double HomeRadius = 3;
-        internal const double NearHold = 12;
-        internal const bool NearHoldsWet = false;
-        internal const bool NearHoldsRescued = false;
-        internal const bool DryLandRuns = false;
-        internal const double OriginNear = 8;
-        internal const double OriginNearUp = 6;
-        internal const double ReleaseGrace = 60;
+        internal const double NearItem = 30;
+        internal const double OriginNear = 30;
+        internal const double AreaRay = 3;
 
         // Floating
         internal const double Lift = 2;

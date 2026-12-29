@@ -29,8 +29,6 @@ namespace LostAndFound
         internal bool Dying;
         internal int DyingFrame;
 
-        internal float LastRelease = float.NegativeInfinity;
-        internal float LastHome;
         internal float LastRescue = float.NegativeInfinity;
         internal double Clock;
 

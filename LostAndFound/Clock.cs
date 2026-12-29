@@ -9,12 +9,12 @@ namespace LostAndFound
         internal bool HomeAtRest;
         internal bool Wet;
         internal bool Rescued;
-        internal bool SquareLoaded;
+        internal bool AreaLoaded;
+        internal bool OriginAreaLoaded;
         internal bool Kept;
         internal bool KeepFailed;
         internal bool FromScene;
         internal bool TwinAlive;
-        internal double SinceAway;
         /// <summary>Infinite with no player positions.</summary>
         internal double NearestPlayerToItem;
         internal bool PlayerAtOrigin;
@@ -23,7 +23,7 @@ namespace LostAndFound
         internal double Timeout;
     }
 
-    internal enum ClockStep { Reset, Pause, Run }
+    internal enum ClockStep { Reset, Run }
 
     internal enum Verdict { Nothing, Hold, Release, GoHome }
 
@@ -32,16 +32,12 @@ namespace LostAndFound
     /// <summary>When a lost item goes home. No Unity types: the offline tests link this file.</summary>
     internal static class Clock
     {
-        /// <summary>What the clock of lost time does now. A different ruling on the clock changes only this.</summary>
+        /// <summary>What the clock of lost time does now: it runs or it is zero.</summary>
         internal static ClockStep ClockRule(in Facts f)
         {
             if (f.Held || f.Home) return ClockStep.Reset;
-            bool near = f.NearestPlayerToItem <= Tuning.NearHold;
-            if (f.Wet) return near && Tuning.NearHoldsWet ? ClockStep.Pause : ClockStep.Run;
-            if (f.Rescued) return near && Tuning.NearHoldsRescued ? ClockStep.Pause : ClockStep.Run;
-            if (!f.SquareLoaded) return ClockStep.Run;
-            // Dry land in a loaded area.
-            return Tuning.DryLandRuns && !near ? ClockStep.Run : ClockStep.Pause;
+            if (f.NearestPlayerToItem <= Tuning.NearItem) return ClockStep.Reset;   // rule 1
+            return f.AreaLoaded ? ClockStep.Reset : ClockStep.Run;                  // rule 2
         }
 
         /// <summary>The first thing to do for an item, and its clock after this decide.</summary>
@@ -51,24 +47,18 @@ namespace LostAndFound
             double clock = f.Clock;
             newClock = 0;
             if (!f.Managed) return Verdict.Nothing;
-
-            var step = ClockRule(f);
-            if (step == ClockStep.Pause) newClock = clock;
-            else if (step == ClockStep.Run) newClock = clock + f.Dt;
+            if (ClockRule(f) == ClockStep.Run) newClock = clock + f.Dt;
 
             bool away = !f.Home;
+            bool near = f.NearestPlayerToItem <= Tuning.NearItem;
             if (!f.Kept && !f.KeepFailed && (!f.FromScene || away)) return Verdict.Hold;
             if (f.Kept && f.FromScene && f.HomeAtRest) return Verdict.Release;
 
-            bool lost = away && !f.Held && (f.Wet || f.Rescued || !f.SquareLoaded);
-            if (f.TwinAlive && !f.Held && f.NearestPlayerToItem > Tuning.NearHold && (lost || f.Home)) return Verdict.GoHome;
+            bool lost = away && !f.Held && (f.Wet || f.Rescued || !f.AreaLoaded);
+            if (f.TwinAlive && !f.Held && !near && (lost || f.Home)) return Verdict.GoHome;
 
-            if (newClock >= f.Timeout) return Verdict.GoHome;
-
-            // A player is back where the item was found. A floating or rescued item doesn't wait for them to step back.
-            bool nearBlocks = f.NearestPlayerToItem <= Tuning.NearHold && !f.Wet && !f.Rescued;
-            if (away && !f.Held && f.SinceAway >= Tuning.ReleaseGrace && f.PlayerAtOrigin && !nearBlocks) return Verdict.GoHome;
-
+            if (newClock >= f.Timeout) return Verdict.GoHome;                        // rule 2
+            if (away && !f.Held && !near && f.PlayerAtOrigin && f.OriginAreaLoaded) return Verdict.GoHome;   // rule 3
             return Verdict.Nothing;
         }
 

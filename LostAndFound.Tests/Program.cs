@@ -69,21 +69,29 @@ Check("a 5 m/s sideways speed is under 0.1 m/s after 4 s", Math.Abs(vx) < 0.1);
 // Clock: an item away from home, dry, in a loaded area, kept, with nobody about.
 var dry = new Facts
 {
-    Managed = true, Kept = true, SquareLoaded = true, NearestPlayerToItem = double.PositiveInfinity,
+    Managed = true, Kept = true, AreaLoaded = true, OriginAreaLoaded = true, NearestPlayerToItem = double.PositiveInfinity,
     Dt = 0.5, Timeout = 300,
 };
 Facts With(Func<Facts, Facts> change) => change(dry);
 ClockStep Rule(Func<Facts, Facts> change) => Clock.ClockRule(With(change));
 Verdict Decide(Func<Facts, Facts> change) => Clock.Decide(With(change), out _);
 
-Check("held resets", Rule(f => { f.Held = true; f.Wet = true; return f; }) == ClockStep.Reset);
-Check("home resets", Rule(f => { f.Home = true; f.Wet = true; return f; }) == ClockStep.Reset);
-Check("wet with a player at 5 m runs", Rule(f => { f.Wet = true; f.NearestPlayerToItem = 5; return f; }) == ClockStep.Run);
-Check("wet with nobody runs", Rule(f => { f.Wet = true; return f; }) == ClockStep.Run);
-Check("rescued with a player at 5 m runs", Rule(f => { f.Rescued = true; f.NearestPlayerToItem = 5; return f; }) == ClockStep.Run);
-Check("an unloaded square runs", Rule(f => { f.SquareLoaded = false; return f; }) == ClockStep.Run);
-Check("dry, loaded, nobody near pauses", Rule(f => f) == ClockStep.Pause);
-Check("dry, loaded, a player at 5 m pauses", Rule(f => { f.NearestPlayerToItem = 5; return f; }) == ClockStep.Pause);
+// The rows of the plan's ClockRule table: held, home, distance to the nearest player, area loaded.
+ClockStep Row(bool held, bool home, double near, bool loaded, bool wet = false, bool rescued = false) => Rule(f =>
+{
+    f.Held = held; f.Home = home; f.NearestPlayerToItem = near; f.AreaLoaded = loaded; f.Wet = wet; f.Rescued = rescued;
+    return f;
+});
+double nobody = double.PositiveInfinity;
+Check("held resets", Row(true, false, nobody, false) == ClockStep.Reset);
+Check("home resets", Row(false, true, nobody, false) == ClockStep.Reset);
+Check("a player at 30 m resets", Row(false, false, 30, false) == ClockStep.Reset);
+Check("a player at 30.1 m runs", Row(false, false, 30.1, false) == ClockStep.Run);
+Check("an unloaded area with nobody runs", Row(false, false, nobody, false) == ClockStep.Run);
+Check("a loaded area with nobody resets", Row(false, false, nobody, true) == ClockStep.Reset);
+Check("a loaded area with a player at 100 m resets", Row(false, false, 100, true) == ClockStep.Reset);
+Check("a wet item in a loaded area resets", Row(false, false, nobody, true, wet: true) == ClockStep.Reset);
+Check("a rescued item in a loaded area resets", Row(false, false, nobody, true, rescued: true) == ClockStep.Reset);
 
 var unmanaged = With(f => { f.Managed = false; f.Kept = false; f.Clock = 100; return f; });
 Check("not managed does nothing and has no clock",
@@ -100,12 +108,44 @@ Check("not managed does nothing and has no clock",
     return (Verdict.Nothing, most, f.Clock);
 }
 
-var paused = Ticks(With(f => { f.Clock = 123; return f; }), 100);
-Check("a paused clock keeps its value", paused.verdict == Verdict.Nothing && paused.clock == 123);
-var running = Ticks(With(f => { f.Wet = true; return f; }), 1000);
-Check("a running clock reaches the timeout", running.verdict == Verdict.GoHome && running.ticks == 600);
-Clock.Decide(With(f => { f.Wet = true; f.Held = true; f.Clock = 299.5; return f; }), out var grabbed);
-Check("a grab resets the clock", grabbed == 0);
+// The rows of the plan's Decide table, for a managed, kept copy that is away.
+Facts Unloaded(Facts f) { f.AreaLoaded = false; return f; }
+var running = Ticks(With(Unloaded), 1000);
+Check("an unloaded area sends it home at the 600th decide", running.verdict == Verdict.GoHome && running.ticks == 600);
+
+var back = With(Unloaded);
+for (int i = 0; i < 299; i++) Clock.Decide(back, out back.Clock);
+back.AreaLoaded = true;
+Clock.Decide(back, out back.Clock);
+bool zeroed = back.Clock == 0;
+back.AreaLoaded = false;
+var after = Ticks(back, 1000);
+Check("an area that loads again starts the 600 decides over", zeroed && after.verdict == Verdict.GoHome && after.ticks == 600);
+
+var visited = With(Unloaded);
+for (int i = 0; i < 299; i++) Clock.Decide(visited, out visited.Clock);
+visited.NearestPlayerToItem = 30;
+Clock.Decide(visited, out visited.Clock);
+Check("one decide with a player at 30 m sets the clock to 0", visited.Clock == 0);
+
+var taken = Clock.Decide(With(f => { f = Unloaded(f); f.Held = true; f.Clock = 299.5; return f; }), out var grabbed);
+Check("held at 299.5 s: clock 0 and nothing", grabbed == 0 && taken == Verdict.Nothing);
+
+Facts Returning(Facts f) { f.PlayerAtOrigin = true; f.NearestPlayerToItem = 31; return f; }
+Check("a player at the origin, the item's nearest at 31 m: home", Decide(Returning) == Verdict.GoHome);
+Check("the same at 30 m: nothing",
+    Decide(f => { f = Returning(f); f.NearestPlayerToItem = 30; return f; }) == Verdict.Nothing);
+Check("the same at 30 m with the item wet: nothing",
+    Decide(f => { f = Returning(f); f.NearestPlayerToItem = 30; f.Wet = true; return f; }) == Verdict.Nothing);
+Check("the same at 31 m, held: nothing", Decide(f => { f = Returning(f); f.Held = true; return f; }) == Verdict.Nothing);
+Check("the same at 31 m, origin area not loaded: nothing",
+    Decide(f => { f = Returning(f); f.OriginAreaLoaded = false; return f; }) == Verdict.Nothing);
+Check("the same at 31 m, no player at the origin: nothing",
+    Decide(f => { f = Returning(f); f.PlayerAtOrigin = false; return f; }) == Verdict.Nothing);
+
+Check("a wet copy with a twin goes at once at 31 m and stays at 30 m",
+    Decide(f => { f.TwinAlive = true; f.Wet = true; f.NearestPlayerToItem = 31; return f; }) == Verdict.GoHome
+    && Decide(f => { f.TwinAlive = true; f.Wet = true; f.NearestPlayerToItem = 30; return f; }) == Verdict.Nothing);
 
 Check("a spawner-made copy at home is held", Decide(f => { f.Home = true; f.Kept = false; return f; }) == Verdict.Hold);
 Check("a scene copy at home is not held",
@@ -116,19 +156,6 @@ Check("a scene copy at rest at home is released",
 Check("a spawner-made copy at rest at home is not released",
     Decide(f => { f.Home = true; f.HomeAtRest = true; return f; }) == Verdict.Nothing);
 Check("after a failed keep there is no Hold", Decide(f => { f.Kept = false; f.KeepFailed = true; return f; }) == Verdict.Nothing);
-
-Check("a lost copy with a twin goes at once", Decide(f => { f.TwinAlive = true; f.Wet = true; return f; }) == Verdict.GoHome);
-Check("a copy with a twin and a player at 5 m stays",
-    Decide(f => { f.TwinAlive = true; f.Wet = true; f.NearestPlayerToItem = 5; return f; }) == Verdict.Nothing);
-
-Facts Returning(Facts f) { f.PlayerAtOrigin = true; f.SinceAway = 60; return f; }
-Check("rule 5 fires", Decide(Returning) == Verdict.GoHome);
-Check("rule 5 waits a minute", Decide(f => { f = Returning(f); f.SinceAway = 59; return f; }) == Verdict.Nothing);
-Check("rule 5 leaves a held item", Decide(f => { f = Returning(f); f.Held = true; return f; }) == Verdict.Nothing);
-Check("rule 5 waits for a player near a dry item",
-    Decide(f => { f = Returning(f); f.NearestPlayerToItem = 5; return f; }) == Verdict.Nothing);
-Check("rule 5 doesn't wait for a player near a wet item",
-    Decide(f => { f = Returning(f); f.NearestPlayerToItem = 5; f.Wet = true; return f; }) == Verdict.GoHome);
 
 Check("home: a safe origin is moved to", Clock.HomeAction(false, false, false, true) == HomeStep.Move
     && Clock.HomeAction(false, true, true, true) == HomeStep.Move);

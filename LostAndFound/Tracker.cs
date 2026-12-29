@@ -103,7 +103,7 @@ namespace LostAndFound
             var body = item.GetRigidbody();
             if (!world || !body) return;
 
-            var record = new Record { Id = id, LastHome = now };
+            var record = new Record { Id = id };
             Bind(record, item, world, body);
             record.Origin = record.Position;
             record.OriginTurn = body.transform.rotation;
@@ -165,8 +165,6 @@ namespace LostAndFound
                 OriginSafe = old.OriginSafe,
                 OriginScene = old.OriginScene,
                 Trail = old.Trail,
-                LastRelease = old.LastRelease,
-                LastHome = old.LastHome,
                 Clock = old.Clock,
                 Rescued = old.Rescued,
                 FromScene = fromScene,
@@ -186,10 +184,9 @@ namespace LostAndFound
             record.DisposeClaim();
         }
 
+        // Nothing depends on a release. The patch stays, so the origin group doesn't change.
         private static void Released(DynamicObject item)
         {
-            var record = Of(item);
-            if (record != null && !item.HasGrabbers()) record.LastRelease = Time.time;
         }
 
         private static void Bury(float now)
@@ -223,7 +220,6 @@ namespace LostAndFound
 
             bool home = Vector3.Distance(position, record.Origin) <= Tuning.HomeRadius;
             bool loaded = Game.SquareLoaded(position);
-            if (home) record.LastHome = now;
             if (home && !held && loaded && speed < 0.2f)
             {
                 if (record.AtRestSince < 0) record.AtRestSince = now;
@@ -237,9 +233,7 @@ namespace LostAndFound
             foreach (var player in players)
             {
                 nearest = System.Math.Min(nearest, Vector3.Distance(player, position));
-                var d = player - record.Origin;
-                if (d.x * d.x + d.z * d.z <= Tuning.OriginNear * Tuning.OriginNear && System.Math.Abs(d.y) <= Tuning.OriginNearUp)
-                    atOrigin = true;
+                if (Vector3.Distance(player, record.Origin) <= Tuning.OriginNear) atOrigin = true;
             }
 
             bool twin = Twins.Alive(record);
@@ -251,12 +245,12 @@ namespace LostAndFound
                 HomeAtRest = record.AtRestSince >= 0 && now - record.AtRestSince >= 2,
                 Wet = record.Wet,
                 Rescued = record.Rescued,
-                SquareLoaded = loaded,
+                AreaLoaded = loaded,
+                OriginAreaLoaded = Game.SquareLoaded(record.Origin),
                 Kept = record.Kept,
                 KeepFailed = record.KeepFailed,
                 FromScene = record.FromScene,
                 TwinAlive = twin,
-                SinceAway = now - System.Math.Max(record.LastRelease, record.LastHome),
                 NearestPlayerToItem = nearest,
                 PlayerAtOrigin = atOrigin,
                 Clock = record.Clock,
@@ -280,7 +274,6 @@ namespace LostAndFound
             if (record.OriginSafe) return;
             record.Origin = hit.point;
             record.OriginSafe = true;
-            record.LastHome = now;
         }
 
         /// <summary>Sends an item home the way its case calls for.</summary>
