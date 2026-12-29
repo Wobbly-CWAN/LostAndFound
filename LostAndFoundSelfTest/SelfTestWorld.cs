@@ -33,6 +33,7 @@ namespace LostAndFoundSelfTest
             yield return Until(() => kept.Record.Kept && floating.Record.Kept, 10f, holds);
             Check("11: both are kept", holds.Ok);
 
+            Counts("at section 11");
             var both = new[] { floating, kept };
             var allowed = both.Select(s => s.Record.WasAllowed).ToArray();
             var bodies = both.Select(s => s.Record.Body).ToArray();

@@ -75,11 +75,16 @@ namespace LostAndFoundSelfTest
             yield return Clean();
             yield return Guard("8 timer", Timer());
             yield return Clean();
-            Skip("8p cave", "not written: the plan's steps contradict the rules as built");
+            yield return Guard("8p cave", Cave(), 500f);
+            yield return Clean();
+            Counts("after 8p");
             yield return Guard("9 origin", Origin());
             yield return Clean();
-            Skip("10 twin", "not written: the plan's steps contradict the rules as built");
-            Skip("10b twin, both alive", "not written: the plan's steps contradict the rules as built");
+            yield return Guard("10 twin", TwinTimer(), 400f);
+            yield return Clean();
+            yield return Guard("10b twin, both alive", TwinBothAlive(), 400f);
+            yield return Clean();
+            Counts("after 10b");
             // Section 11's items stay, so that section 12 has something loaded to lose.
             yield return Guard("11 off", Off());
             yield return Guard("12 leave", Leave());
@@ -142,6 +147,39 @@ namespace LostAndFoundSelfTest
         private static void Heard(object __0, string __3)
         {
             if (ReferenceEquals(__0, Plugin.Instance)) Told.Add(__3);
+        }
+
+        // ================================================================== what only a game run can show
+
+        /// <summary>How many items the tracker holds, to see whether that grows.</summary>
+        private void Counts(string when) =>
+            Info($"counts {when}: {Tracker.ByItem.Count} records, {Tracker.ByItem.Values.Count(r => r.Kept)} kept, {Time.realtimeSinceStartup:F0} s after start");
+
+        /// <summary>Origins and bodies of everything the tracker holds.</summary>
+        private void Survey()
+        {
+            var records = Tracker.ByItem.Values.Where(r => r.Item).ToArray();
+            var unsafeOnes = records.Where(r => !r.OriginSafe).ToArray();
+            Info($"survey: {records.Length} records, {records.Count(r => r.FromScene)} from a scene, {unsafeOnes.Length} with an unsafe origin, "
+                 + $"{records.Count(r => r.OriginAreaPath != null)} with an origin in a scene of its own, {records.Count(r => r.KeepFailed)} keep failed");
+            foreach (var r in records.Where(r => !r.OriginSafe || r.OriginAreaPath != null))
+                Info($"survey origin: {Game.NameOf(r.Item)} safe {r.OriginSafe}, area '{r.OriginAreaPath}', from scene {r.FromScene}, at {r.Origin}");
+            foreach (var group in records.GroupBy(r => Game.NameOf(r.Item)))
+            {
+                var r = group.First();
+                int bodies = r.Item.GetComponentsInChildren<Rigidbody>().Length;
+                bool other = r.Body.transform != r.Item.transform;
+                bool nwh = r.Item.GetComponentsInChildren<Component>(true).Any(c => c && c.GetType().Name == "WaterObject");
+                if (bodies > 1 || other || nwh)
+                    Info($"survey body: {group.Key} x{group.Count()}: {bodies} rigidbodies, body on another transform {other}, WaterObject {nwh}");
+            }
+        }
+
+        /// <summary>Waits for the mod's check of a move home and logs how far off the item is.</summary>
+        private IEnumerator Arrived(string what, Spawned item)
+        {
+            yield return Until(() => item.Record == null || item.Record.ReturnedAt == 0, 8f);
+            Info($"{what}: after the return check {Where(item)}");
         }
 
         // ================================================================== helpers

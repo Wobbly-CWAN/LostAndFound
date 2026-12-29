@@ -96,6 +96,9 @@ namespace LostAndFoundSelfTest
             yield return Until(() => Home(item), 40f, home);
             Check("8a: the timer sends it home", home.Ok, $"{home.Seconds:F1} s after the unload, {Where(item)}");
             Check("8a: the feed says so", Told.Contains(Texts.BackHome(name)), string.Join(" | ", Told.ToArray()));
+            // The check of a move home waits for the origin's square.
+            if (TryGround(inland + landward * 5, out var back)) yield return Go(back);
+            yield return Arrived("8a", item);
         }
 
         private IEnumerator TimerNearWater()
@@ -113,6 +116,13 @@ namespace LostAndFoundSelfTest
             var calm = new Outcome();
             yield return Until(() => item.Record.Wet && AtSurface(item) && item.Record.Body.velocity.magnitude < 0.3f, 20f, calm);
             Check("8b: it floats", calm.Ok, Floating(item));
+            // On a shelving beach SHORE is too far off. SURF is nearer, and further from INLAND.
+            float fromShore = Vector3.Distance(shore, item.Record.Position);
+            if (fromShore > 28 && hasSurf)
+            {
+                Info($"8b: {fromShore:F1} m from SHORE, the player goes to SURF");
+                yield return Go(surf);
+            }
             float near = Vector3.Distance(Player.Position.Value, item.Record.Position), origin = Vector3.Distance(Player.Position.Value, item.Record.Origin);
             bool placed = near <= 30 && origin > 30;
             Check("8b: the player is within 30 m of it and over 30 m from its origin", placed, $"{near:F1} m from the item, {origin:F1} m from the origin");
@@ -196,8 +206,9 @@ namespace LostAndFoundSelfTest
             yield return Go(stand);
             var home = new Outcome();
             yield return Until(() => Home(item), 5f, home);
-            Check("9a: it is home once a player is at its origin", home.Ok, Where(item));
+            Check("9a: it is home once a player is at its origin", home.Ok, $"{home.Seconds:F1} s after arriving, {Where(item)}");
             Check("9a: the feed says so", Told.Contains(Texts.BackHome(name)), string.Join(" | ", Told.ToArray()));
+            yield return Arrived("9a", item);
         }
 
         private IEnumerator OriginWithItemNear()

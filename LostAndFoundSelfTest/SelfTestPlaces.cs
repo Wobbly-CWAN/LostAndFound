@@ -24,6 +24,7 @@ namespace LostAndFoundSelfTest
         private Vector3 landward;
         private bool hasShore, hasInland, hasSurf, hasFar;
         private string artifact, plain, listed;
+        private Vector3 ringPlace;
 
         private static bool TryGround(Vector3 at, out Vector3 ground)
         {
@@ -112,27 +113,32 @@ namespace LostAndFoundSelfTest
             }
         }
 
-        // 600 m out nothing is loaded, so the player goes to look.
         private IEnumerator FindFar()
         {
-            for (int turn = 0; turn < 12 && !hasFar; turn++)
+            yield return FindDry(shore, shore.y, landward, at => { far = at; hasFar = true; });
+        }
+
+        // 600 m out nothing is loaded, so the player goes to look. Leaves the player there.
+        private IEnumerator FindDry(Vector3 from, float height, Vector3 first, Action<Vector3> found)
+        {
+            for (int turn = 0; turn < 12; turn++)
             {
-                var at = shore + Quaternion.Euler(0, turn * 30, 0) * landward * 600;
+                var at = from + Quaternion.Euler(0, turn * 30, 0) * first * 600;
                 ModMoveResult moved = null;
-                Player.Teleport(this, new Vector3(at.x, shore.y + 150, at.z), null, r => moved = r);
+                Player.Teleport(this, new Vector3(at.x, height + 150, at.z), null, r => moved = r);
                 var o = new Outcome();
                 yield return Until(() => moved != null && !SquareGone(at), 40f, o);
                 var ground = default(Vector3);
-                var found = new Outcome();
-                if (o.Ok) yield return Until(() => TryGround(at, out ground), 5f, found);
-                if (!o.Ok || !found.Ok || ModWorld.WaterDepth(ground) > 0)
+                var hit = new Outcome();
+                if (o.Ok) yield return Until(() => TryGround(at, out ground), 5f, hit);
+                if (!o.Ok || !hit.Ok || ModWorld.WaterDepth(ground) > 0)
                 {
-                    Info($"FAR candidate {at}: {(o.Ok && found.Ok ? "wet" : "no ground")}");
+                    Info($"600 m candidate {at}: {(o.Ok && hit.Ok ? "wet" : "no ground")}");
                     continue;
                 }
                 yield return Go(ground);
-                far = ground;
-                hasFar = true;
+                found(ground);
+                yield break;
             }
         }
 
@@ -160,6 +166,7 @@ namespace LostAndFoundSelfTest
                 if (found)
                 {
                     artifact = AddressOf(found);
+                    ringPlace = place;
                     Info($"RING {found.name} at {found.transform.position}, ARTIFACT {artifact}");
                     yield break;
                 }
@@ -229,6 +236,7 @@ namespace LostAndFoundSelfTest
                 Check("SURF is found", hasSurf, surf.ToString());
 
                 var names = Enumerable.Range(0, 32).Where(i => (Game.GroundMask & (1 << i)) != 0).Select(LayerMask.LayerToName);
+                Info($"SHORE to SEA {Flat(shore, sea):F1} m flat");
                 Info($"START {start}, SHORE {shore}, SEA {sea}, SURF {surf}, INLAND {inland}; ground mask {string.Join(", ", names.ToArray())}");
                 Info($"loaded squares with the player at SHORE: SEA {!SquareGone(sea)}, SHORE {!SquareGone(shore)}, INLAND {!SquareGone(inland)}");
                 Check("the sea's square is loaded with the player at SHORE", !SquareGone(sea));
@@ -322,6 +330,8 @@ namespace LostAndFoundSelfTest
             foreach (var group in kept.GroupBy(r => Game.NameOf(r.Item)).OrderByDescending(g => g.Count()))
                 Info($"kept copies of {group.Key}: {group.Count()}");
             Info($"kept copies in total: {kept.Length}");
+            Counts("at section 2");
+            Survey();
         }
     }
 }

@@ -1,0 +1,190 @@
+using System.Collections;
+using System.Linq;
+using LostAndFound;
+using ModdingToolkit;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace LostAndFoundSelfTest
+{
+    // Sections 10 and 10b: a swapped scene original, and the fresh one its scene brings back.
+    public partial class SelfTest
+    {
+        private sealed class Twin
+        {
+            internal bool Ok;
+            internal Vector3 P, Away, Mid;
+            internal string Address;
+            internal Spawned Copy;
+        }
+
+        private DynamicObject OriginalAt(string address, Vector3 at, float range) =>
+            Object.FindObjectsOfType<MuseumArtifact>()
+                .Select(a => a.GetComponent<DynamicObject>())
+                .FirstOrDefault(o => o && o.IsSceneObject() && o.GetComponent<WorldDynamicObject>()
+                                     && o.GetComponent<WorldDynamicObject>().IsOrignalObject()
+                                     && Vector3.Distance(o.transform.position, at) <= range && AddressOf(o) == address);
+
+        private static DynamicObject[] Objects(string address, Vector3 at, float range) =>
+            Object.FindObjectsOfType<MuseumArtifact>()
+                .Select(a => a.GetComponent<DynamicObject>())
+                .Where(o => o && Vector3.Distance(o.transform.position, at) <= range && AddressOf(o) == address)
+                .ToArray();
+
+        private static string Listing(DynamicObject[] objects) =>
+            objects.Length + ": " + string.Join(", ", objects.Select(o =>
+                $"{o.name} at {o.transform.position} scene {o.IsSceneObject()} original {o.GetComponent<WorldDynamicObject>()?.IsOrignalObject()}").ToArray());
+
+        private IEnumerator TwinSetup(string section, Twin twin)
+        {
+            yield return Go(ringPlace);
+            DynamicObject ring = null;
+            yield return Until(() => ring = SceneArtifact(ringPlace, 30), 10f);
+            if (!ring) { Check(section + ": the scene original is there", false, ringPlace.ToString()); yield break; }
+            twin.P = ring.GetRigidbody().transform.position;
+            twin.Address = AddressOf(ring);
+            var ringRecord = Tracker.Of(ring);
+            Info($"{section}: P {twin.P}, record {(ringRecord != null ? $"yes, origin {ringRecord.Origin}, safe {ringRecord.OriginSafe}" : "none")}");
+
+            bool hasAway = false;
+            var direction = Vector3.zero;
+            for (int d = 0; d < 8 && !hasAway; d++)
+            {
+                direction = Quaternion.Euler(0, d * 45, 0) * Vector3.forward;
+                hasAway = TryGround(twin.P + direction * 40, out twin.Away) && ModWorld.WaterDepth(twin.Away) == 0;
+            }
+            bool hasMid = hasAway && TryGround(twin.P + direction * 20, out twin.Mid);
+            float fromP = Vector3.Distance(twin.Mid, twin.P), fromAway = Vector3.Distance(twin.Mid, twin.Away);
+            bool fine = hasMid && fromP <= 28 && fromAway <= 28;
+            Check(section + ": MID is within 28 m of P and AWAY", fine, $"AWAY {twin.Away} ({hasAway}), MID {twin.Mid}: {fromP:F1} m and {fromAway:F1} m");
+            if (!fine) yield break;
+
+            yield return Go(twin.Mid);
+            ring.GetComponent<WorldDynamicObject>().ForceReplacement();
+            Record copy = null;
+            var swapped = new Outcome();
+            yield return Until(() => (copy = Tracker.ByItem.Values.FirstOrDefault(r => r.Item && r.Managed
+                && Vector3.Distance(r.Origin, twin.P) <= 0.5f)) != null, 10f, swapped);
+            Check(section + ": the swap leaves a copy with a record", swapped.Ok);
+            if (!swapped.Ok) yield break;
+            twin.Copy = new Spawned { Called = true, Go = copy.Item.gameObject };
+            made.Add(twin.Copy.Go);
+            everMade.Add(twin.Copy.Go);
+            Check(section + ": the copy is from a scene", copy.FromScene);
+
+            Mover.Place(copy, twin.Away);
+            var kept = new Outcome();
+            yield return Until(() => twin.Copy.Record != null && twin.Copy.Record.Kept, 5f, kept);
+            Check(section + ": the copy is kept", kept.Ok, twin.Copy.Record != null ? Where(twin.Copy) + ", keep failed " + twin.Copy.Record.KeepFailed : "gone");
+            if (!kept.Ok) yield break;
+            yield return Wait(2f);
+            bool there = twin.Copy.Record != null && Vector3.Distance(twin.Copy.Record.Position, twin.Away) <= 3;
+            Check(section + ": it is still at AWAY 2 s later", there, Where(twin.Copy));
+            twin.Ok = there;
+        }
+
+        /// <summary>The player goes 600 m from P, and P's square and the copy's unload.</summary>
+        private IEnumerator LeaveTwin(string section, Twin twin, Outcome result)
+        {
+            var away = default(Vector3);
+            bool found = false;
+            yield return FindDry(twin.P, twin.P.y, landward, (at) => { away = at; found = true; });
+            if (!found) { Check(section + ": a dry point 600 m from P", false); yield break; }
+            var copyAt = twin.Copy.Record != null ? twin.Copy.Record.Position : twin.Away;
+            var gone = new Outcome();
+            yield return Until(() => SquareGone(twin.P) && SquareGone(copyAt), 60f, gone);
+            Check(section + ": P's square and the copy's unload", gone.Ok, $"{gone.Seconds:F1} s");
+            result.Ok = gone.Ok;
+        }
+
+        private IEnumerator TwinTimer()
+        {
+            if (!Need("10", (hasShore, "SHORE and SEA"), (artifact != null, "RING"))) yield break;
+            var twin = new Twin();
+            yield return TwinSetup("10", twin);
+            if (!twin.Ok) yield break;
+            var name = Game.NameOf(twin.Copy.Item);
+            Tuning.TimeoutOverride = 300;
+            try
+            {
+                var left = new Outcome();
+                yield return LeaveTwin("10", twin, left);
+                if (!left.Ok) yield break;
+                bool alive = twin.Copy.Go && twin.Copy.Record != null && twin.Copy.Record.Kept;
+                Check("10: the copy is alive and kept", alive, Where(twin.Copy));
+                if (!alive) yield break;
+                Told.Clear();
+                Info($"10: clock {twin.Copy.Record.Clock:F1} when the timeout is set to 20 s");
+                Tuning.TimeoutOverride = 20;
+                var destroyed = new Outcome();
+                yield return Until(() => !twin.Copy.Go, 40f, destroyed);
+                Check("10: the copy is destroyed, not moved", destroyed.Ok, $"{destroyed.Seconds:F1} s, {(destroyed.Ok ? "" : Where(twin.Copy))}");
+                Check("10: the feed says so", Told.Contains(Texts.BackHome(name)), string.Join(" | ", Told.ToArray()));
+                if (!destroyed.Ok) yield break;
+            }
+            finally { Tuning.TimeoutOverride = 300; }
+
+            yield return Go(twin.P);
+            DynamicObject fresh = null;
+            var back = new Outcome();
+            yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
+            Check("10: the scene brings a fresh original back at P", back.Ok,
+                  $"{back.Seconds:F1} s; within 10 m {Listing(Objects(twin.Address, twin.P, 10))}");
+            if (!back.Ok) yield break;
+            var atP = Objects(twin.Address, twin.P, 3);
+            Check("10: exactly one within 3 m of P", atP.Length == 1, Listing(atP));
+            var atAway = Objects(twin.Address, twin.Away, 3);
+            Check("10: none within 3 m of AWAY", atAway.Length == 0, Listing(atAway));
+        }
+
+        private IEnumerator TwinBothAlive()
+        {
+            if (!Need("10b", (hasShore, "SHORE and SEA"), (artifact != null, "RING"))) yield break;
+            var twin = new Twin();
+            yield return TwinSetup("10b", twin);
+            if (!twin.Ok) yield break;
+
+            var direction = twin.Away - twin.P;
+            direction.y = 0;
+            direction.Normalize();
+            var stand = default(Vector3);
+            bool found = false;
+            for (int d = 0; d < 8 && !found; d++)
+                found = TryGround(twin.P - Quaternion.Euler(0, d * 45, 0) * direction * 60, out stand) && ModWorld.WaterDepth(stand) == 0
+                        && Vector3.Distance(stand, twin.Away) > 31;
+            Check("10b: BACK is dry, 60 m from P and over 31 m from AWAY", found,
+                  $"P {twin.P}, AWAY {twin.Away}, last tried {stand}, {Vector3.Distance(stand, twin.Away):F1} m from AWAY");
+            if (!found) yield break;
+
+            var left = new Outcome();
+            yield return LeaveTwin("10b", twin, left);
+            if (!left.Ok) yield break;
+            yield return Go(stand);
+            DynamicObject fresh = null;
+            var back = new Outcome();
+            yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
+            Check("10b: a fresh original is at P", back.Ok, $"{back.Seconds:F1} s");
+            if (!back.Ok) yield break;
+            var seen = new Outcome();
+            yield return Until(() => twin.Copy.Record != null && Twins.Alive(twin.Copy.Record), 5f, seen);
+            Check("10b: the copy knows its twin", seen.Ok, Where(twin.Copy));
+            if (!seen.Ok) yield break;
+            var stays = new Outcome();
+            yield return Stays(() => twin.Copy.Go && Vector3.Distance(twin.Copy.Record.Position, twin.Away) <= 2, 5f, stays);
+            Check("10b: the copy stays alive at AWAY for 5 s", stays.Ok, Where(twin.Copy));
+            if (!stays.Ok) yield break;
+
+            var toward = twin.P + direction * 1.5f;
+            if (!TryGround(toward, out var near)) near = toward;
+            Mover.Place(twin.Copy.Record, near);
+            var destroyed = new Outcome();
+            yield return Until(() => !twin.Copy.Go, 5f, destroyed);
+            Check("10b: brought home beside its twin, the copy is destroyed", destroyed.Ok, $"{destroyed.Seconds:F1} s {Where(twin.Copy)}");
+            if (!destroyed.Ok) yield break;
+            var atP = Objects(twin.Address, twin.P, 3);
+            Check("10b: exactly one within 3 m of P, an original",
+                  atP.Length == 1 && atP[0].GetComponent<WorldDynamicObject>().IsOrignalObject(), Listing(atP));
+            Info("10b: rule 3 with a live twin also ends in DestroyOurs; not run here");
+        }
+    }
+}

@@ -52,6 +52,11 @@ namespace LostAndFoundSelfTest
             yield return Until(() => prop.Called && !prop.Go, 15f, gone);
             Check("3: the water deletes the plain prop, as vanilla does", gone.Ok, $"{gone.Seconds:F1} s");
             yield return Floats("3", item);
+            if (item.Record == null) yield break;
+            Info($"3: waters while floating: {item.Record.Waters.Count}, in a mask {item.Record.InMask}");
+            Mover.Place(item.Record, inland);
+            yield return Wait(1f);
+            Info($"3: waters after leaving: {item.Record?.Waters.Count}");
         }
 
         private IEnumerator Shallow()
@@ -76,12 +81,12 @@ namespace LostAndFoundSelfTest
 
         // ================================================================== the barrier
 
-        private Vector3 BuildBarrier()
+        private Vector3 BuildBarrier(float height)
         {
             RemoveBarrier();
             TryGround(shore + landward * 35, out var ground);
             barrier = new GameObject("LostAndFoundSelfTest barrier");
-            barrier.transform.position = ground + Vector3.up * 6;
+            barrier.transform.position = ground + Vector3.up * height;
             var box = barrier.AddComponent<BoxCollider>();
             box.isTrigger = true;
             box.size = new Vector3(4, 2, 4);
@@ -111,7 +116,7 @@ namespace LostAndFoundSelfTest
             rescued = null;
             if (!Need("5", (hasShore, "SHORE"), (hasInland, "INLAND"), (artifact != null, "ARTIFACT"), (plain != null, "PLAIN"))) yield break;
             yield return Go(shore);
-            var centre = BuildBarrier();
+            var centre = BuildBarrier(6);
             var item = new Spawned();
             yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
             if (item.Record == null) yield break;
@@ -166,7 +171,8 @@ namespace LostAndFoundSelfTest
         {
             if (!Need("6", (hasShore, "SHORE"), (hasInland, "INLAND"), (artifact != null, "ARTIFACT"))) yield break;
             yield return Go(shore);
-            var centre = BuildBarrier();
+            // Under the terrain: an item that fell through the map into a kill volume.
+            var centre = BuildBarrier(-3);
             var item = new Spawned();
             yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
             if (item.Record == null) yield break;
@@ -177,7 +183,7 @@ namespace LostAndFoundSelfTest
             yield return Until(() => item.Record.Rescued, 5f, saved);
             var found = item.Go ? item.Record.Position : Vector3.zero;
             TryGround(centre, out var below);
-            Info($"6: contact {centre}, {centre.y - below.y:F1} m over the ground; step {ShoreSearch.LastStep}, rays {ShoreSearch.LastRays}, " +
+            Info($"6: contact {centre}, {centre.y - below.y:+0.0;-0.0} m over the ground; step {ShoreSearch.LastStep}, rays {ShoreSearch.LastRays}, " +
                  $"checks {ShoreSearch.LastChecks}, item at {found}");
             Check("6: the barrier rescues the artifact", saved.Ok);
             Check("6: the ring search answered", ShoreSearch.LastStep == 2, "step " + ShoreSearch.LastStep);
