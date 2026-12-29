@@ -1,6 +1,6 @@
 # Lost and Found
 
-A Wobbly Life mod for mission items and museum artifacts. Drop one in the sea and it floats instead of being gone. The name is a placeholder, and the mod isn't released yet.
+A Wobbly Life mod for mission items and museum artifacts. Drop one in the sea and it floats instead of being gone.
 
 ## What you need
 
