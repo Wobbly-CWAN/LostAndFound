@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="256" height="256">
+  <!-- Lost and Found: an artifact, a two-handled vase, standing in a life ring. Original artwork, Wobbly-CWAN. -->
+  <defs>
+    <!-- The ring seen from above and in front: an outer and an inner ellipse. -->
+    <path id="ring" fill-rule="evenodd" d="M6 89 C6 71 32 60 64 60 C96 60 122 71 122 89 C122 108 96 121 64 121 C32 121 6 108 6 89 Z M36 85 C36 93 48 98 64 98 C80 98 92 93 92 85 C92 77 80 73 64 73 C48 73 36 77 36 85 Z"/>
+    <path id="vase" d="M47 8 L81 8 C84 8 84 15 81 16 L76 17 L75 30 C88 37 94 48 92 60 C90 74 81 84 77 91 C73 96 55 96 51 91 C47 84 38 74 36 60 C34 48 40 37 53 30 L52 17 L47 16 C44 15 44 8 47 8 Z"/>
+    <path id="handles" d="M52 22 C34 18 27 33 41 47 M76 22 C94 18 101 33 87 47"/>
+    <!-- Everything of the ring that passes in front of the vase. -->
+    <clipPath id="front"><path d="M0 85 L36 85 C36 93 48 98 64 98 C80 98 92 93 92 85 L128 85 L128 128 L0 128 Z"/></clipPath>
+  </defs>
+
+  <!-- White sticker edge. -->
+  <g fill="#FFF7DC" stroke="#FFF7DC" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <use xlink:href="#ring"/>
+    <use xlink:href="#vase"/>
+    <use xlink:href="#handles" fill="none" stroke-width="17"/>
+  </g>
+
+  <!-- The back of the ring. -->
+  <g id="ringArt">
+    <use xlink:href="#ring" fill="#F03A2E" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+    <path fill="#FFFDF2" stroke="#17171C" stroke-width="3" stroke-linejoin="round" d="M20 69 C26 65 33 63 40 62 L48 75 C43 76 40 78 38 80 Z M108 69 C102 65 95 63 88 62 L80 75 C85 76 88 78 90 80 Z M14 105 C20 111 29 116 40 119 L49 96 C44 95 40 92 38 90 Z M114 105 C108 111 99 116 88 119 L79 96 C84 95 88 92 90 90 Z"/>
+  </g>
+
+  <!-- The vase. -->
+  <use xlink:href="#handles" fill="none" stroke="#17171C" stroke-width="11" stroke-linecap="round"/>
+  <use xlink:href="#handles" fill="none" stroke="#E8A33D" stroke-width="4" stroke-linecap="round"/>
+  <use xlink:href="#vase" fill="#E8A33D" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+  <path fill="#B9721F" d="M76 32 C86 39 91 49 89 60 C87 73 78 83 74 91 C72 93 68 93 65 93 C72 82 80 72 80 58 C80 47 78 39 71 30 Z"/>
+  <path fill="#17171C" d="M37 52 L91 52 L91.5 62 L36.5 62 Z"/>
+  <path fill="none" stroke="#FFF7DC" stroke-width="2.5" stroke-linejoin="round" d="M40 59 L46 55 L52 59 L58 55 L64 59 L70 55 L76 59 L82 55 L88 59"/>
+  <path fill="none" stroke="#FFE6A8" stroke-width="5" stroke-linecap="round" d="M49 38 C45 41 43 44 42 47"/>
+
+  <!-- The front of the ring, over the vase's foot. -->
+  <g clip-path="url(#front)"><use xlink:href="#ringArt"/></g>
+</svg>
