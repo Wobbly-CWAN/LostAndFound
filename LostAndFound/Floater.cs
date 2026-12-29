@@ -51,8 +51,16 @@ namespace LostAndFound
         {
             System.Collections.Generic.List<Record> failed = null;
             foreach (var record in Tracker.ByItem.Values)
+            {
+                // Most items are dry: no closure for them.
+                if (record.Waters.Count == 0 && record.Claim == null)
+                {
+                    record.Wet = false;
+                    continue;
+                }
                 if (!ModSafe.Run(Plugin.Instance, "floating", () => Float(record)))
                     (failed ?? (failed = new System.Collections.Generic.List<Record>())).Add(record);
+            }
             if (failed != null)
                 foreach (var record in failed) ModSafe.Run(Plugin.Instance, "item give up", () => Tracker.GiveUp(record));
         }
