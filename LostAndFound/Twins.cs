@@ -10,7 +10,9 @@ namespace LostAndFound
             foreach (var record in Tracker.ByItem.Values)
             {
                 if (record == original || !record.Item || !record.Managed || record.AssetId != original.AssetId) continue;
-                if (Vector3.Distance(record.Spawn, original.Spawn) <= Tuning.TwinRadius) record.Twin = original.Item;
+                if (Vector3.Distance(record.Spawn, original.Spawn) > Tuning.TwinRadius) continue;
+                record.Twin = original.Item;
+                Plugin.LogLines.LogInfo($"{Game.NameOf(record.Item)}: a fresh original appeared at {original.Spawn}");
             }
         }
 

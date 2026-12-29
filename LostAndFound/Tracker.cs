@@ -296,7 +296,7 @@ namespace LostAndFound
             var verdict = Clock.Decide(facts, out record.Clock);
             if (verdict == Verdict.Hold) Keep.Hold(record);
             else if (verdict == Verdict.Release) Keep.Release(record);
-            else if (verdict == Verdict.GoHome) GoHome(record);
+            else if (verdict == Verdict.GoHome) GoHome(record, facts.TwinAlive ? "twin" : record.Clock >= facts.Timeout ? "timeout" : "player at origin");
         }
 
         private static bool OriginAreaLoaded(Record record) =>
@@ -343,16 +343,19 @@ namespace LostAndFound
         }
 
         /// <summary>Sends an item home the way its case calls for.</summary>
-        internal static void GoHome(Record record)
+        internal static void GoHome(Record record, string why)
         {
             bool sceneLoaded = record.OriginScene.IsValid() && record.OriginScene.isLoaded;
             var step = Clock.HomeAction(Twins.Alive(record), record.FromScene, sceneLoaded, record.OriginSafe);
+            var name = Game.NameOf(record.Item);
+            Plugin.LogLines.LogInfo($"{name}: {step} ({why}); clock {record.Clock:F0} of {Tuning.TimeoutSeconds(Plugin.TimeoutMinutes.Value):F0} s, at {record.Position}, origin {record.Origin}, "
+                + $"from scene {record.FromScene}, origin scene loaded {sceneLoaded}, twin {Twins.Alive(record)}, item square {Game.SquareLoaded(record.Position)}, "
+                + $"origin square {Game.SquareLoaded(record.Origin)}, players {string.Join(" ", Game.PlayerPositions())}");
             if (step == HomeStep.GiveUp)
             {
                 GiveUp(record);
                 return;
             }
-            var name = Game.NameOf(record.Item);
             if (step == HomeStep.Move)
             {
                 Mover.Place(record, record.Origin, record.OriginTurn);
@@ -400,6 +403,7 @@ namespace LostAndFound
 
         internal static void GiveUp(Record record)
         {
+            if (record.Item) Plugin.LogLines.LogInfo($"{Game.NameOf(record.Item)}: given up");
             Keep.Unpark(record);
             if (record.Kept && record.Item) Keep.Release(record);
             record.DisposeClaim();

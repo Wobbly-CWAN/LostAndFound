@@ -84,11 +84,12 @@ namespace LostAndFound
             bool again = Time.time - record.LastRescue <= Tuning.BarrierLoop;
             if (again || !ShoreSearch.Find(contact, record, out var point))
             {
-                Tracker.GoHome(record);
+                Tracker.GoHome(record, again ? "barrier, second hit" : "barrier, no dry ground");
                 return;
             }
             var name = Game.NameOf(record.Item);
             Mover.Place(record, point);
+            Plugin.LogLines.LogInfo($"{name}: rescued from {contact} to {point}, search step {ShoreSearch.LastStep}");
             record.Rescued = true;
             record.LastRescue = Time.time;
             Tracker.Tell(Texts.Rescued(name));
