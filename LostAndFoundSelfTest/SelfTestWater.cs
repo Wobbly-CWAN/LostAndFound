@@ -1,0 +1,189 @@
+using System.Collections;
+using LostAndFound;
+using ModdingToolkit;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace LostAndFoundSelfTest
+{
+    // Sections 3 to 6: floating, shallow water, the kill barrier and the search for dry ground.
+    public partial class SelfTest
+    {
+        private GameObject barrier;
+        private Spawned rescued;
+
+        private Vector3 Under(Vector3 at) => new Vector3(at.x, SeaLevel(at) - 2, at.z);
+
+        private static bool AtSurface(Spawned item) =>
+            Mathf.Abs(item.Record.Body.worldCenterOfMass.y - SeaLevel(item.Record.Position)) <= 0.4f;
+
+        private static string Floating(Spawned item) => item.Go
+            ? $"centre {item.Record?.Body.worldCenterOfMass.y:F2}, surface {SeaLevel(item.Go.transform.position):F2}, speed {item.Record?.Body.velocity.magnitude:F2}"
+            : "destroyed";
+
+        /// <summary>An artifact put 2 m under the sea comes up, is claimed and wet, and stays.</summary>
+        private IEnumerator Floats(string what, Spawned item)
+        {
+            var calm = new Outcome();
+            yield return Until(() => AtSurface(item) && item.Record.Body.velocity.magnitude < 0.3f, 15f, calm);
+            Check($"{what}: it comes to the surface and calms down", calm.Ok, $"{calm.Seconds:F1} s, {Floating(item)}");
+            if (!calm.Ok) yield break;
+            var wet = new Outcome();
+            yield return Until(() => item.Record.Wet, 2f, wet);
+            bool claimed = ModPhysics.IsClaimed(item.Record.Body, out var by, out _) && by == Plugin.Instance;
+            Check($"{what}: its body is claimed by the mod and it is wet", claimed && wet.Ok, $"claimed {claimed}, wet {wet.Ok}");
+            var stays = new Outcome();
+            yield return Stays(() => item.Go && AtSurface(item), 10f, stays);
+            Check($"{what}: it stays alive at the surface for 10 s", stays.Ok, Floating(item));
+        }
+
+        private IEnumerator Float()
+        {
+            if (!Need("3", (hasShore, "SHORE and SEA"), (hasInland, "INLAND"), (artifact != null, "ARTIFACT"), (plain != null, "PLAIN")))
+                yield break;
+            yield return Go(shore);
+            var item = new Spawned();
+            yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
+            if (item.Record == null) yield break;
+            Mover.Place(item.Record, Under(sea));
+            var prop = new Spawned();
+            yield return Make(plain, Under(sea) + Vector3.right * 2, prop, "the plain prop");
+            var gone = new Outcome();
+            yield return Until(() => prop.Called && !prop.Go, 15f, gone);
+            Check("3: the water deletes the plain prop, as vanilla does", gone.Ok, $"{gone.Seconds:F1} s");
+            yield return Floats("3", item);
+        }
+
+        private IEnumerator Shallow()
+        {
+            if (!Need("4", (hasShore, "SHORE"), (hasInland, "INLAND"), (hasSurf, "SURF"), (artifact != null, "ARTIFACT"))) yield break;
+            yield return Go(shore);
+            var item = new Spawned();
+            yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
+            if (item.Record == null) yield break;
+            Mover.Place(item.Record, surf + Vector3.up * 0.5f);
+            // It is at rest where it was put until the fall starts.
+            yield return Until(() => item.Record.Body.velocity.magnitude > 0.1f, 3f);
+            var rest = new Outcome();
+            yield return AtRest(item, 10f, rest);
+            Check("4: it comes to rest in the surf", rest.Ok, item.Go ? item.Record.Position + ", speed " + item.Record.Body.velocity.magnitude : "destroyed");
+            if (!rest.Ok) yield break;
+            var at = item.Record.Position;
+            var stays = new Outcome();
+            yield return Stays(() => item.Go && Vector3.Distance(item.Record.Position, at) <= 0.5f, 8f, stays);
+            Check("4: it stays where it came to rest for 8 s", stays.Ok, item.Go ? $"{Vector3.Distance(item.Record.Position, at):F2} m away" : "destroyed");
+        }
+
+        // ================================================================== the barrier
+
+        private Vector3 BuildBarrier()
+        {
+            RemoveBarrier();
+            TryGround(shore + landward * 35, out var ground);
+            barrier = new GameObject("LostAndFoundSelfTest barrier");
+            barrier.transform.position = ground + Vector3.up * 6;
+            var box = barrier.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = new Vector3(4, 2, 4);
+            barrier.AddComponent<DestroyBarrier>();
+            return barrier.transform.position;
+        }
+
+        private void RemoveBarrier()
+        {
+            if (barrier) Object.Destroy(barrier);
+        }
+
+        // Its centre in the middle of the trigger.
+        private static void Into(Spawned item, Vector3 centre) =>
+            Mover.Place(item.Record, centre - Vector3.up * (Game.HeightOf(item.Item) / 2 + 0.1f));
+
+        private static bool OnGround(Spawned item, out Vector3 ground)
+        {
+            bool hit = Physics.Raycast(item.Record.Position + Vector3.up * 0.3f, Vector3.down, out var under,
+                Game.HeightOf(item.Item) / 2 + 1.5f, Game.GroundMask, QueryTriggerInteraction.Ignore);
+            ground = under.point;
+            return hit;
+        }
+
+        private IEnumerator BarrierRescue()
+        {
+            rescued = null;
+            if (!Need("5", (hasShore, "SHORE"), (hasInland, "INLAND"), (artifact != null, "ARTIFACT"), (plain != null, "PLAIN"))) yield break;
+            yield return Go(shore);
+            var centre = BuildBarrier();
+            var item = new Spawned();
+            yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
+            if (item.Record == null) yield break;
+
+            var toward = centre - inland;
+            toward.y = 0;
+            for (int step = 1; step <= 10; step++)
+            {
+                TryGround(inland + toward * (step / 10f), out var at);
+                Mover.Place(item.Record, at);
+                // Moving, or no dry point is stored.
+                item.Record.Body.velocity = toward.normalized;
+                yield return Wait(0.6f);
+            }
+            Info($"5: a dry point is stored: {item.Record.Trail.Newest.HasValue}");
+
+            Told.Clear();
+            var name = Game.NameOf(item.Item);
+            Into(item, centre);
+            var saved = new Outcome();
+            yield return Until(() => item.Record.Rescued, 5f, saved);
+            Check("5: the barrier rescues the artifact", saved.Ok, item.Go ? item.Record.Position.ToString() : "destroyed");
+            if (!saved.Ok) yield break;
+            rescued = item;
+            Info($"5: search step {ShoreSearch.LastStep}, rays {ShoreSearch.LastRays}, checks {ShoreSearch.LastChecks}, " +
+                 $"{Vector3.Distance(item.Record.Position, centre):F1} m from the contact");
+            var rest = new Outcome();
+            yield return AtRest(item, 10f, rest);
+            Check("5: it is alive and active", item.Go && item.Go.activeInHierarchy);
+            var ground = default(Vector3);
+            bool stands = item.Go && OnGround(item, out ground);
+            Check("5: it is on dry ground", stands && ModWorld.WaterDepth(ground) == 0, stands ? ground.ToString() : "no ground under it");
+            Check("5: within 16 m of the contact, at a close dry point", item.Go && Vector3.Distance(item.Record.Position, centre) <= 16
+                  && ShoreSearch.LastStep == 1, $"step {ShoreSearch.LastStep}");
+            Check("5: the feed says so", Told.Contains(Texts.Rescued(name)), string.Join(" | ", Told.ToArray()));
+
+            var prop = new Spawned();
+            yield return Make(plain, centre, prop, "the plain prop");
+            var gone = new Outcome();
+            yield return Until(() => prop.Called && !prop.Go, 5f, gone);
+            Check("5: the barrier destroys the plain prop", gone.Ok);
+        }
+
+        private IEnumerator FloatAgain()
+        {
+            if (!Need("5b", (rescued != null && rescued.Record != null, "section 5's rescued artifact"))) yield break;
+            Mover.Place(rescued.Record, Under(sea));
+            yield return Floats("5b", rescued);
+        }
+
+        private IEnumerator Search()
+        {
+            if (!Need("6", (hasShore, "SHORE"), (hasInland, "INLAND"), (artifact != null, "ARTIFACT"))) yield break;
+            yield return Go(shore);
+            var centre = BuildBarrier();
+            var item = new Spawned();
+            yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
+            if (item.Record == null) yield break;
+            item.Record.Trail = new DryTrail();
+            ShoreSearch.LastStep = ShoreSearch.LastRays = ShoreSearch.LastChecks = 0;
+            Into(item, centre);
+            var saved = new Outcome();
+            yield return Until(() => item.Record.Rescued, 5f, saved);
+            var found = item.Go ? item.Record.Position : Vector3.zero;
+            TryGround(centre, out var below);
+            Info($"6: contact {centre}, {centre.y - below.y:F1} m over the ground; step {ShoreSearch.LastStep}, rays {ShoreSearch.LastRays}, " +
+                 $"checks {ShoreSearch.LastChecks}, item at {found}");
+            Check("6: the barrier rescues the artifact", saved.Ok);
+            Check("6: the ring search answered", ShoreSearch.LastStep == 2, "step " + ShoreSearch.LastStep);
+            Check("6: at most 72 rays and 12 checks", ShoreSearch.LastRays <= 72 && ShoreSearch.LastChecks <= 12,
+                  $"{ShoreSearch.LastRays} rays, {ShoreSearch.LastChecks} checks");
+            Check("6: within 32 m of the contact", saved.Ok && Vector3.Distance(found, centre) <= 32, $"{Vector3.Distance(found, centre):F1} m");
+        }
+    }
+}

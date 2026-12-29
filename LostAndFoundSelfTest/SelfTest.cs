@@ -1,7 +1,16 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using BepInEx;
+using HarmonyLib;
+using HawkNetworking;
 using LostAndFound;
+using ModdingToolkit;
 using ModdingToolkit.Testing;
+using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace LostAndFoundSelfTest
 {
@@ -10,11 +19,81 @@ namespace LostAndFoundSelfTest
     [BepInDependency("cwan.moddingtoolkit")]
     // Soft, so a mod that failed to load is a FAIL line below instead of a silent skip of the whole test.
     [BepInDependency("cwan.lostandfound", BepInDependency.DependencyFlags.SoftDependency)]
-    public class SelfTest : SelfTestPlugin
+    public partial class SelfTest : SelfTestPlugin
     {
+        private const string DisastersGuid = "cwan.disasters";
+
+        // The whole run is longer than the kit's default, and the flood section alone can wait 300 s for the sea.
+        protected override float WorldLimit => 2700f;
+        protected override float SectionLimit => 600f;
+
+        /// <summary>What the game's spawn gave back. Go is Unity-null once the object is destroyed.</summary>
+        private sealed class Spawned
+        {
+            internal bool Called;
+            internal GameObject Go;
+            internal DynamicObject Item => Go ? Go.GetComponent<DynamicObject>() : null;
+            internal Record Record => Tracker.Of(Item);
+        }
+
+        private readonly List<GameObject> made = new List<GameObject>();
+        private readonly List<GameObject> everMade = new List<GameObject>();
+        private static readonly List<string> Told = new List<string>();
+
+        private bool? wasEnabled;
+        private object pace, paceWas;
+        private PropertyInfo paceValue;
+
         protected override IEnumerator WorldChecks()
         {
+            if (!PluginLoaded("cwan.lostandfound"))
+            {
+                yield return Guard("1 loaded", Loaded());
+                yield break;
+            }
+            Tuning.TimeoutOverride = 300;
+            wasEnabled = Plugin.Enabled.Value;
+            Plugin.Enabled.Value = true;
+            QuietDisasters();
+            Ears();
+
+            yield return Guard("0 places", Places());
             yield return Guard("1 loaded", Loaded());
+            yield return Guard("2 list", List());
+            yield return Clean();
+            yield return Guard("3 float", Float());
+            yield return Clean();
+            yield return Guard("4 shallow", Shallow());
+            yield return Clean();
+            yield return Guard("5 barrier", BarrierRescue());
+            yield return Guard("5b float again", FloatAgain());
+            yield return Clean();
+            yield return Guard("6 search", Search());
+            RemoveBarrier();
+            yield return Clean();
+            yield return Guard("7 keep", KeepAcrossUnload());
+            yield return Clean();
+            yield return Guard("8 timer", Timer());
+            yield return Clean();
+            Skip("8p cave", "not written: the plan's steps contradict the rules as built");
+            yield return Guard("9 origin", Origin());
+            yield return Clean();
+            Skip("10 twin", "not written: the plan's steps contradict the rules as built");
+            Skip("10b twin, both alive", "not written: the plan's steps contradict the rules as built");
+            // Section 11's items stay, so that section 12 has something loaded to lose.
+            yield return Guard("11 off", Off());
+            yield return Guard("12 leave", Leave());
+            made.Clear();
+            yield return Guard("13 disasters", Disasters());
+        }
+
+        protected override void Restore()
+        {
+            Tuning.TimeoutOverride = 0;
+            if (wasEnabled.HasValue) Plugin.Enabled.Value = wasEnabled.Value;
+            if (paceValue != null) paceValue.SetValue(pace, paceWas);
+            EndFlood();
+            RemoveBarrier();
         }
 
         private IEnumerator Loaded()
@@ -28,6 +107,140 @@ namespace LostAndFoundSelfTest
             Check("the item lists parsed", listed > 0 && excluded > 0, listed + " listed, " + excluded + " excluded");
             Check("at least 100 ids are listed", listed >= 100, listed.ToString());
             Check("14 ids are excluded", excluded == 14, excluded.ToString());
+        }
+
+        // Disasters' own random events would throw the test items around in the middle of a section.
+        private void QuietDisasters()
+        {
+            if (!PluginLoaded(DisastersGuid)) return;
+            try
+            {
+                var settings = Type.GetType("Disasters.Settings, Disasters", true);
+                const BindingFlags all = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                var entry = settings.GetProperty("HowOften", all)?.GetValue(null) ?? settings.GetField("HowOften", all).GetValue(null);
+                var value = entry.GetType().GetProperty("Value");
+                var was = value.GetValue(entry);
+                value.SetValue(entry, Enum.Parse(value.PropertyType, "Off"));
+                if (paceValue == null) paceWas = was;
+                pace = entry;
+                paceValue = value;
+                Info("Disasters' random events are off for the run (was " + paceWas + ")");
+            }
+            catch (Exception e) { Check("Disasters' random events can be switched off", false, e.ToString()); }
+        }
+
+        // ================================================================== the feed
+
+        private void Ears()
+        {
+            var ears = ModPatches.Group(this, "lost ears", g => g.Patch(
+                typeof(ModNotify).GetMethods().First(m => m.Name == "Show"),
+                postfix: new HarmonyMethod(typeof(SelfTest), nameof(Heard))));
+            Check("the feed can be listened to", ears.Active, ears.Error);
+        }
+
+        private static void Heard(object __0, string __3)
+        {
+            if (ReferenceEquals(__0, Plugin.Instance)) Told.Add(__3);
+        }
+
+        // ================================================================== helpers
+
+        private static ModPlayer Player => Net.LocalPlayers[0];
+
+        private static bool SquareGone(Vector3 position) =>
+            !UnitySingleton<WorldManager>.Instance.IsChunkLoaded(WorldManager.WorldToChunkSpace(position));
+
+        private IEnumerator Go(Vector3 position, Outcome result = null)
+        {
+            ModMoveResult moved = null;
+            Player.Teleport(this, position + Vector3.up * 0.2f, null, r => moved = r);
+            var o = new Outcome();
+            yield return Until(() => moved != null && !SquareGone(position), 40f, o);
+            bool ok = o.Ok && moved.Status == ModMoveStatus.Done;
+            if (!ok) Check("the player gets to " + position, false, moved == null ? "no answer in 40 s" : moved.ToString() + (o.Ok ? "" : ", square not loaded in 40 s"));
+            if (result != null) result.Ok = ok;
+        }
+
+        private IEnumerator Make(string address, Vector3 position, Spawned into, string name)
+        {
+            var method = ModInterop.Method(typeof(NetworkPrefab), "SpawnNetworkPrefab", typeof(string));
+            // The last argument marks it as replaced: a copy, as spawners make them.
+            ModInterop.Call(method, null, address, (Action<HawkNetworkBehaviour>)(b =>
+                            {
+                                if (!b) return;
+                                into.Go = b.gameObject;
+                                into.Called = true;
+                                made.Add(b.gameObject);
+                                everMade.Add(b.gameObject);
+                            }),
+                            (Vector3?)position, (Quaternion?)Quaternion.identity, null, true, false, false, true);
+            var o = new Outcome();
+            yield return Until(() => into.Called, 15f, o);
+            if (!o.Ok) Check("spawn " + name, false, address + " gave no object in 15 s");
+        }
+
+        /// <summary>A counted item with its record.</summary>
+        private IEnumerator MakeItem(string address, Vector3 position, Spawned into, string name, float limit = 10f)
+        {
+            yield return Make(address, position, into, name);
+            if (!into.Called) yield break;
+            var o = new Outcome();
+            yield return Until(() => into.Record != null, limit, o);
+            if (!o.Ok) Check(name + " has a record", false, "none in " + limit + " s");
+        }
+
+        // What the last sections made is taken away, so that one section's items don't push another's about. The
+        // respawn mark goes a frame before the object, or the game would make another.
+        private IEnumerator Clean()
+        {
+            foreach (var go in made)
+                if (go && go.GetComponent<RespawnPropWhenDestroyed>()) Object.Destroy(go.GetComponent<RespawnPropWhenDestroyed>());
+            yield return Frames(2);
+            foreach (var go in made)
+            {
+                var item = go ? go.GetComponent<DynamicObject>() : null;
+                if (item && item.networkObject != null) item.networkObject.Destroy();
+            }
+            var o = new Outcome();
+            yield return Until(() => made.All(go => !go), 10f, o);
+            if (!o.Ok) Info("items left after cleaning: " + made.Count(go => go));
+            made.Clear();
+        }
+
+        /// <summary>Waits the whole time; false as soon as the condition stops holding.</summary>
+        private static IEnumerator Stays(Func<bool> condition, float seconds, Outcome result)
+        {
+            var broke = new Outcome();
+            yield return Until(() =>
+            {
+                try { return !condition(); }
+                catch (Exception) { return true; }
+            }, seconds, broke);
+            result.Ok = !broke.Ok;
+            result.Seconds = broke.Seconds;
+        }
+
+        /// <summary>Slower than 0.1 m/s for half a second on end.</summary>
+        private static IEnumerator AtRest(Spawned spawned, float limit, Outcome result)
+        {
+            float since = -1;
+            yield return Until(() =>
+            {
+                if (spawned.Record.Body.velocity.magnitude >= 0.1f) since = -1;
+                else if (since < 0) since = Time.time;
+                return since >= 0 && Time.time - since >= 0.5f;
+            }, limit, result);
+        }
+
+        private static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
+
+        // Fails the section rather than skipping it.
+        private static bool Need(string section, params (bool found, string what)[] needs)
+        {
+            var missing = needs.Where(n => !n.found).Select(n => n.what).ToArray();
+            if (missing.Length > 0) Check(section + " has what it needs", false, "not found: " + string.Join(", ", missing));
+            return missing.Length == 0;
         }
     }
 }
