@@ -18,6 +18,14 @@ namespace LostAndFoundSelfTest
             internal Spawned Copy;
         }
 
+        private static bool SceneGone(Vector3 position)
+        {
+            var scene = UnitySingleton<WorldManager>.Instance.GetSceneByChunk(WorldManager.WorldToChunkSpace(position));
+            return !(scene.IsValid() && scene.isLoaded);
+        }
+
+        private static bool QueueEmpty => HawkSceneManager.HasFinishedAllSceneAsyncLoading();
+
         private DynamicObject OriginalAt(string address, Vector3 at, float range) =>
             Object.FindObjectsOfType<MuseumArtifact>()
                 .Select(a => a.GetComponent<DynamicObject>())
@@ -86,20 +94,27 @@ namespace LostAndFoundSelfTest
         /// <summary>The player goes 600 m from P, and P's square and the copy's unload.</summary>
         private IEnumerator LeaveTwin(string section, Twin twin, Outcome result)
         {
-            var trace = StartCoroutine(TraceTwin(section, twin));
-            try
-            {
-                var away = default(Vector3);
-                bool found = false;
-                yield return FindDry(twin.P, twin.P.y, landward, (at) => { away = at; found = true; });
-                if (!found) { Check(section + ": a dry point 600 m from P", false); yield break; }
-                var copyAt = twin.Copy.Record != null ? twin.Copy.Record.Position : twin.Away;
-                var gone = new Outcome();
-                yield return Until(() => SquareGone(twin.P) && SquareGone(copyAt), 60f, gone);
-                Check(section + ": P's square and the copy's unload", gone.Ok, $"{gone.Seconds:F1} s");
-                result.Ok = gone.Ok;
-            }
-            finally { StopCoroutine(trace); }
+            var away = default(Vector3);
+            bool found = false;
+            yield return FindDry(twin.P, twin.P.y, landward, (at) => { away = at; found = true; });
+            if (!found) { Check(section + ": a dry point 600 m from P", false); yield break; }
+            var copyAt = twin.Copy.Record != null ? twin.Copy.Record.Position : twin.Away;
+            var gone = new Outcome();
+            yield return Until(() => SquareGone(twin.P) && SquareGone(copyAt), 60f, gone);
+            Check(section + ": P's square and the copy's unload", gone.Ok, $"{gone.Seconds:F1} s");
+            if (!gone.Ok) yield break;
+
+            // The game unloads a square's scene later, one at a time.
+            var drained = new Outcome();
+            yield return Until(() => SceneGone(twin.P) && SceneGone(copyAt) && QueueEmpty, 120f, drained);
+            Check(section + ": P's scene and the copy's are really gone and the scene queue is empty", drained.Ok,
+                  $"{drained.Seconds:F1} s, queue {HawkSceneManager.GetAwaitingLoadingCount()}");
+            result.Ok = gone.Ok && drained.Ok;
+
+            var pinned = new Outcome();
+            yield return Until(() => twin.Copy.Go && twin.Copy.Go.transform.Find("Physics Holder"), 10f, pinned);
+            Check(section + ": the game pins the swapped copy", pinned.Ok,
+                  $"y {(twin.Copy.Go ? twin.Copy.Go.transform.position.y.ToString("F2") : "none, destroyed")} (AWAY {twin.Away.y:F2})");
         }
 
         // Once a second: a line when anything changed, and one every 10 s anyway.
@@ -116,13 +131,14 @@ namespace LostAndFoundSelfTest
                 var item = twin.Copy.Item;
                 var world = go ? go.GetComponent<WorldDynamicObject>() : null;
                 string copy = !go ? "copy destroyed"
-                    : $"copy alive at {go.transform.position:F1}, pin {(bool)go.transform.Find("Physics Holder")}, scene '{go.scene.name}', "
+                    : $"copy alive at {go.transform.position:F1}, y {go.transform.position.y:F2}, pin {(bool)go.transform.Find("Physics Holder")}, scene '{go.scene.name}', "
                       + $"may change scene {(world ? world.IsAllowedSceneChange().ToString() : "?")}, "
                       + (record == null ? $"no record ({(item ? "item there" : "no item")})"
                           : $"kept {record.Kept}, keep failed {record.KeepFailed}, clock {record.Clock:F0}, twin {record.Twin != null}");
                 string line = $"{copy}; square gone P {SquareGone(twin.P)}, copy {SquareGone(copyAt)}; "
                               + $"player {(Player.Position.HasValue ? Player.Position.Value.ToString("F0") : "none")}, dead {Player.IsDead}; "
-                              + $"originals at P {Objects(twin.Address, twin.P, 0.5f).Count(o => o.GetComponent<WorldDynamicObject>() && o.GetComponent<WorldDynamicObject>().IsOrignalObject())}";
+                              + $"originals at P {Objects(twin.Address, twin.P, 0.5f).Count(o => o.GetComponent<WorldDynamicObject>() && o.GetComponent<WorldDynamicObject>().IsOrignalObject())}; "
+                              + $"scene gone P {SceneGone(twin.P)}, copy {SceneGone(copyAt)}; queue {HawkSceneManager.GetAwaitingLoadingCount()}";
                 if (line != last || Time.time - printed >= 10)
                 {
                     Info($"{section} trace t={Time.time:F1}: {line}");
@@ -143,6 +159,8 @@ namespace LostAndFoundSelfTest
             Tuning.TimeoutOverride = 300;
             int failed = Failed;
             Told.Clear();
+            Said.Clear();
+            var trace = StartCoroutine(TraceTwin("10", twin));
             try
             {
                 int died = deaths;
@@ -159,10 +177,14 @@ namespace LostAndFoundSelfTest
                 yield return Until(() => !twin.Copy.Go, 40f, destroyed);
                 Check("10: the copy is destroyed, not moved", destroyed.Ok, $"{destroyed.Seconds:F1} s, {(destroyed.Ok ? "" : Where(twin.Copy))}");
                 Check("10: the feed says so", Told.Contains(Texts.BackHome(name)), string.Join(" | ", Told.ToArray()));
+                Check("10: the mod says DestroyOurs (timeout)", Said.Any(s => s != null && s.Contains("DestroyOurs (timeout)")), string.Join(" | ", Said.ToArray()));
                 if (!destroyed.Ok) yield break;
                 Tuning.TimeoutOverride = 300;
 
                 yield return Go(twin.P);
+                var loaded = new Outcome();
+                yield return Until(() => QueueEmpty && !SceneGone(twin.P), 120f, loaded);
+                Check("10: P's scene is loaded again and the queue is empty", loaded.Ok, $"{loaded.Seconds:F1} s");
                 DynamicObject fresh = null;
                 var back = new Outcome();
                 yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
@@ -176,8 +198,13 @@ namespace LostAndFoundSelfTest
             }
             finally
             {
+                StopCoroutine(trace);
                 Tuning.TimeoutOverride = 300;
-                if (Failed > failed) Info("10: the feed: " + string.Join(" | ", Told.ToArray()));
+                if (Failed > failed)
+                {
+                    Info("10: the feed: " + string.Join(" | ", Told.ToArray()));
+                    Info("10: the mod said: " + string.Join(" | ", Said.ToArray()));
+                }
             }
         }
 
@@ -186,6 +213,7 @@ namespace LostAndFoundSelfTest
             Check(section + ": the player did not die on the way", deaths == died, $"{deaths - died} deaths");
             var original = OriginalAt(twin.Address, twin.P, 0.5f);
             Check(section + ": no original is at P while the player is away", original == null, original ? original.name + " at " + original.transform.position : "");
+            Check(section + ": the mod did nothing to the copy on the way", Said.Count == 0, string.Join(" | ", Said.ToArray()));
         }
 
         private IEnumerator TwinBothAlive()
@@ -209,6 +237,8 @@ namespace LostAndFoundSelfTest
 
             int failed = Failed, died = deaths;
             Told.Clear();
+            Said.Clear();
+            var trace = StartCoroutine(TraceTwin("10b", twin));
             try
             {
                 var left = new Outcome();
@@ -216,11 +246,16 @@ namespace LostAndFoundSelfTest
                 if (!left.Ok) yield break;
                 Away("10b", twin, died);
                 yield return Go(stand);
+                var loaded = new Outcome();
+                yield return Until(() => QueueEmpty && !SceneGone(twin.P), 120f, loaded);
+                Check("10b: P's scene is loaded again and the queue is empty", loaded.Ok,
+                      $"{loaded.Seconds:F1} s, AWAY square gone {SquareGone(twin.Away)}");
                 DynamicObject fresh = null;
                 var back = new Outcome();
                 yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
                 Check("10b: a fresh original is at P", back.Ok, $"{back.Seconds:F1} s");
                 if (!back.Ok) yield break;
+                Check("10b: the mod saw the fresh original", Said.Any(s => s != null && s.Contains("a fresh original appeared")), string.Join(" | ", Said.ToArray()));
                 var seen = new Outcome();
                 yield return Until(() => twin.Copy.Record != null && Twins.Alive(twin.Copy.Record), 5f, seen);
                 Check("10b: the copy knows its twin", seen.Ok, Where(twin.Copy));
@@ -237,6 +272,7 @@ namespace LostAndFoundSelfTest
                 yield return Until(() => !twin.Copy.Go, 5f, destroyed);
                 Check("10b: brought home beside its twin, the copy is destroyed", destroyed.Ok, $"{destroyed.Seconds:F1} s {Where(twin.Copy)}");
                 if (!destroyed.Ok) yield break;
+                Check("10b: the mod says DestroyOurs (twin)", Said.Any(s => s != null && s.Contains("DestroyOurs (twin)")), string.Join(" | ", Said.ToArray()));
                 var atP = Objects(twin.Address, twin.P, 3);
                 Check("10b: exactly one within 3 m of P, an original",
                       atP.Length == 1 && atP[0].GetComponent<WorldDynamicObject>().IsOrignalObject(), Listing(atP));
@@ -244,7 +280,12 @@ namespace LostAndFoundSelfTest
             }
             finally
             {
-                if (Failed > failed) Info("10b: the feed: " + string.Join(" | ", Told.ToArray()));
+                StopCoroutine(trace);
+                if (Failed > failed)
+                {
+                    Info("10b: the feed: " + string.Join(" | ", Told.ToArray()));
+                    Info("10b: the mod said: " + string.Join(" | ", Said.ToArray()));
+                }
             }
         }
     }

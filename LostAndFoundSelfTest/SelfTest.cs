@@ -39,6 +39,9 @@ namespace LostAndFoundSelfTest
         private readonly List<GameObject> made = new List<GameObject>();
         private readonly List<GameObject> everMade = new List<GameObject>();
         private static readonly List<string> Told = new List<string>();
+        // The mod's own log lines.
+        private static readonly List<string> Said = new List<string>();
+        private EventHandler<BepInEx.Logging.LogEventArgs> said;
 
         private bool? wasEnabled;
         private object pace, paceWas;
@@ -118,6 +121,8 @@ namespace LostAndFoundSelfTest
             Plugin.Enabled.Value = true;
             QuietDisasters();
             Ears();
+            said = (_, e) => Said.Add(e.Data?.ToString());
+            Plugin.LogLines.LogEvent += said;
             deathWatch = StartCoroutine(DeathWatch());
             paceWatch = StartCoroutine(PaceWatch());
 
@@ -162,6 +167,7 @@ namespace LostAndFoundSelfTest
             Tuning.TimeoutOverride = 0;
             if (deathWatch != null) StopCoroutine(deathWatch);
             if (paceWatch != null) StopCoroutine(paceWatch);
+            if (said != null) Plugin.LogLines.LogEvent -= said;
             if (wasEnabled.HasValue) Plugin.Enabled.Value = wasEnabled.Value;
             if (paceValue != null) paceValue.SetValue(pace, paceWas);
             EndFlood();
