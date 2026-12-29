@@ -67,7 +67,7 @@ namespace LostAndFound
         protected override void OnModLoaded()
         {
             Enabled = BindConfig("General", "Enabled", true, "Keep lost mission items and artifacts. The host's setting counts.");
-            TimeoutMinutes = BindConfig("General", "TimeoutMinutes", 5, "Minutes until a lost item goes back to its place. The host's setting counts.");
+            TimeoutMinutes = BindConfig("General", "TimeoutMinutes", 5, "Minutes after everyone has left a lost item's area before it goes back to its place. The host's setting counts.");
 
             ItemRules.Load(Resource("items.txt"), Resource("items-exclude.txt"));
 

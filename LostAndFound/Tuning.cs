@@ -45,6 +45,6 @@ namespace LostAndFound
         internal static double TimeoutOverride = 0;
 
         /// <summary>How long an item may be lost, in seconds, for the setting's whole minutes.</summary>
-        internal static double TimeoutSeconds(int minutes) => TimeoutOverride > 0 ? TimeoutOverride : minutes * 60.0;
+        internal static double TimeoutSeconds(int minutes) => TimeoutOverride > 0 ? TimeoutOverride : System.Math.Max(1, minutes) * 60.0;
     }
 }

@@ -166,6 +166,7 @@ Check("home: the twin beats the others", Clock.HomeAction(true, true, false, fal
 
 // Tuning
 Check("5 minutes are 300 s", Tuning.TimeoutSeconds(5) == 300);
+Check("0 minutes count as 1", Tuning.TimeoutSeconds(0) == 60);
 Tuning.TimeoutOverride = 20;
 Check("the override wins", Tuning.TimeoutSeconds(5) == 20);
 Tuning.TimeoutOverride = 0;
