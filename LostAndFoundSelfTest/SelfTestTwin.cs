@@ -18,6 +18,9 @@ namespace LostAndFoundSelfTest
             internal Spawned Copy;
         }
 
+        // "At P": the teleport drops the player on the artifact and can nudge it.
+        private const float AtP = 1.5f;
+
         private static bool SceneGone(Vector3 position)
         {
             var scene = UnitySingleton<WorldManager>.Instance.GetSceneByChunk(WorldManager.WorldToChunkSpace(position));
@@ -45,14 +48,17 @@ namespace LostAndFoundSelfTest
 
         private IEnumerator TwinSetup(string section, Twin twin)
         {
+            // P is where the artifact is before the player lands on it, when it is loaded by then.
+            var early = SceneArtifact(ringPlace, 30);
+            Vector3? seen = early ? early.GetRigidbody().transform.position : (Vector3?)null;
             yield return Go(ringPlace);
             DynamicObject ring = null;
             yield return Until(() => ring = SceneArtifact(ringPlace, 30), 10f);
             if (!ring) { Check(section + ": the scene original is there", false, ringPlace.ToString()); yield break; }
-            twin.P = ring.GetRigidbody().transform.position;
+            twin.P = seen ?? ring.GetRigidbody().transform.position;
             twin.Address = AddressOf(ring);
             var ringRecord = Tracker.Of(ring);
-            Info($"{section}: P {twin.P}, record {(ringRecord != null ? $"yes, origin {ringRecord.Origin}, safe {ringRecord.OriginSafe}" : "none")}");
+            Info($"{section}: P {twin.P}, read {(seen.HasValue ? "before" : "after")} the teleport, record {(ringRecord != null ? $"yes, origin {ringRecord.Origin}, safe {ringRecord.OriginSafe}" : "none")}");
 
             bool hasAway = false;
             var direction = Vector3.zero;
@@ -72,9 +78,13 @@ namespace LostAndFoundSelfTest
             Record copy = null;
             var swapped = new Outcome();
             yield return Until(() => (copy = Tracker.ByItem.Values.FirstOrDefault(r => r.Item && r.Managed
-                && Vector3.Distance(r.Origin, twin.P) <= 0.5f)) != null, 10f, swapped);
+                && Vector3.Distance(r.Origin, twin.P) <= AtP)) != null, 10f, swapped);
             Check(section + ": the swap leaves a copy with a record", swapped.Ok);
-            if (!swapped.Ok) yield break;
+            // Off P: go on with the artifact's nearest record, if there is one at all.
+            if (!swapped.Ok)
+                copy = Tracker.ByItem.Values.Where(r => r.Item && r.Managed && AddressOf(r.Item) == twin.Address)
+                    .OrderBy(r => Vector3.Distance(r.Origin, twin.P)).FirstOrDefault();
+            if (copy == null) yield break;
             twin.Copy = new Spawned { Called = true, Go = copy.Item.gameObject };
             made.Add(twin.Copy.Go);
             everMade.Add(twin.Copy.Go);
@@ -88,7 +98,7 @@ namespace LostAndFoundSelfTest
             yield return Wait(2f);
             bool there = twin.Copy.Record != null && Vector3.Distance(twin.Copy.Record.Position, twin.Away) <= 3;
             Check(section + ": it is still at AWAY 2 s later", there, Where(twin.Copy));
-            twin.Ok = there;
+            twin.Ok = twin.Copy.Record != null;
         }
 
         /// <summary>The player goes 600 m from P, and P's square and the copy's unload.</summary>
@@ -137,7 +147,7 @@ namespace LostAndFoundSelfTest
                           : $"kept {record.Kept}, keep failed {record.KeepFailed}, clock {record.Clock:F0}, twin {record.Twin != null}");
                 string line = $"{copy}; square gone P {SquareGone(twin.P)}, copy {SquareGone(copyAt)}; "
                               + $"player {(Player.Position.HasValue ? Player.Position.Value.ToString("F0") : "none")}, dead {Player.IsDead}; "
-                              + $"originals at P {Objects(twin.Address, twin.P, 0.5f).Count(o => o.GetComponent<WorldDynamicObject>() && o.GetComponent<WorldDynamicObject>().IsOrignalObject())}; "
+                              + $"originals at P {Objects(twin.Address, twin.P, AtP).Count(o => o.GetComponent<WorldDynamicObject>() && o.GetComponent<WorldDynamicObject>().IsOrignalObject())}; "
                               + $"scene gone P {SceneGone(twin.P)}, copy {SceneGone(copyAt)}; queue {HawkSceneManager.GetAwaitingLoadingCount()}";
                 if (line != last || Time.time - printed >= 10)
                 {
@@ -185,12 +195,10 @@ namespace LostAndFoundSelfTest
                 var loaded = new Outcome();
                 yield return Until(() => QueueEmpty && !SceneGone(twin.P), 120f, loaded);
                 Check("10: P's scene is loaded again and the queue is empty", loaded.Ok, $"{loaded.Seconds:F1} s");
-                DynamicObject fresh = null;
                 var back = new Outcome();
-                yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
+                yield return Until(() => OriginalAt(twin.Address, twin.P, AtP), 30f, back);
                 Check("10: the scene brings a fresh original back at P", back.Ok,
                       $"{back.Seconds:F1} s; within 10 m {Listing(Objects(twin.Address, twin.P, 10))}");
-                if (!back.Ok) yield break;
                 var atP = Objects(twin.Address, twin.P, 3);
                 Check("10: exactly one within 3 m of P", atP.Length == 1, Listing(atP));
                 var atAway = Objects(twin.Address, twin.Away, 3);
@@ -211,7 +219,7 @@ namespace LostAndFoundSelfTest
         private void Away(string section, Twin twin, int died)
         {
             Check(section + ": the player did not die on the way", deaths == died, $"{deaths - died} deaths");
-            var original = OriginalAt(twin.Address, twin.P, 0.5f);
+            var original = OriginalAt(twin.Address, twin.P, AtP);
             Check(section + ": no original is at P while the player is away", original == null, original ? original.name + " at " + original.transform.position : "");
             Check(section + ": the mod did nothing to the copy on the way", Said.Count == 0, string.Join(" | ", Said.ToArray()));
         }
@@ -250,11 +258,9 @@ namespace LostAndFoundSelfTest
                 yield return Until(() => QueueEmpty && !SceneGone(twin.P), 120f, loaded);
                 Check("10b: P's scene is loaded again and the queue is empty", loaded.Ok,
                       $"{loaded.Seconds:F1} s, AWAY square gone {SquareGone(twin.Away)}");
-                DynamicObject fresh = null;
                 var back = new Outcome();
-                yield return Until(() => fresh = OriginalAt(twin.Address, twin.P, 0.5f), 30f, back);
+                yield return Until(() => OriginalAt(twin.Address, twin.P, AtP), 30f, back);
                 Check("10b: a fresh original is at P", back.Ok, $"{back.Seconds:F1} s");
-                if (!back.Ok) yield break;
                 Check("10b: the mod saw the fresh original", Said.Any(s => s != null && s.Contains("a fresh original appeared")), string.Join(" | ", Said.ToArray()));
                 var seen = new Outcome();
                 yield return Until(() => twin.Copy.Record != null && Twins.Alive(twin.Copy.Record), 5f, seen);
@@ -263,7 +269,7 @@ namespace LostAndFoundSelfTest
                 var stays = new Outcome();
                 yield return Stays(() => twin.Copy.Go && Vector3.Distance(twin.Copy.Record.Position, twin.Away) <= 2, 5f, stays);
                 Check("10b: the copy stays alive at AWAY for 5 s", stays.Ok, Where(twin.Copy));
-                if (!stays.Ok) yield break;
+                if (!stays.Ok && twin.Copy.Record == null) yield break;
 
                 var toward = twin.P + direction * 1.5f;
                 if (!TryGround(toward, out var near)) near = toward;
