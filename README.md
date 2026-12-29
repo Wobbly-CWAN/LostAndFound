@@ -1,17 +1,59 @@
 # Lost and Found
 
-Mission items and artifacts float instead of sinking, are kept when their area unloads, and go back to their place after being lost for a while. In development, not released. The name is a placeholder.
+A Wobbly Life mod for mission items and museum artifacts. Drop one in the sea and it floats instead of being gone. The name is a placeholder, and the mod isn't released yet.
 
-A mod for Wobbly Life. It needs [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit).
+## What you need
+
+- Wobbly Life on Steam, game version 1.2
+- BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.7.0 or later. CWAN installs both for you.
+
+The game versions 1.1, 1.0 and 0.9.6.5 haven't been tested with this mod yet, and there is no Game Pass version.
+
+By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/LostAndFound/LostAndFound.dll`.
+
+## Which items
+
+Artifacts, and the things missions hand out or ask you to deliver. Job goods such as pizza, furniture, garbage bags and crops are left to the normal game.
+
+## What happens
+
+**Getting an item back:** it stays while someone is within 30 m of it, and it is back where it was found when you go there, or 5 minutes after everyone has left the area.
+
+- **Water.** An item in deep water isn't deleted. It rises and floats.
+- **While someone is near.** With a player within 30 m of it, the item stays where it lies, for as long as you like.
+- **When you all leave.** The item is kept when its area unloads, and a 5 minute timer starts. If the area loads again in time, the timer is cancelled and the item is still there. If not, it goes back to where it came from. You can set the time from 1 to 30 minutes.
+- **Going to look where you found it.** Come within 30 m of an item's original place while nobody is near the item, and it is moved back there.
+- **Kill barriers** (caves, the Void). The item isn't destroyed. It is put on solid ground nearby, or sent back to its original place if there is none.
+
+A line in the message feed tells you when an item went back or was put on solid ground.
+
+## Settings
+
+Open the Mods window and pick **Lost and Found**: a switch for the whole mod and the number of minutes.
+
+## Multiplayer
+
+Only the host needs the mod, and only the host's setting counts. The feed messages show on the host's screen. Online play and split screen haven't been tested yet.
+
+## Known limits
+
+- The timer counts game time. On a PC that runs under 30 frames a second, 5 minutes take longer.
+- An item that enters a kill barrier from the side at ground level goes back to its original place, not to the nearest ground.
+- Items lying around are lost when you leave the world, as in the normal game.
+- "Back where it came from" doesn't know whether you lost an item or put it down on purpose. Leave one in a truck, walk more than 30 m away from it, and it is pulled out when a player comes within 30 m of its original place.
+- An item floating just out of reach stays there while someone is within 30 m watching it. Walk away, or go to where you found it.
+- An item fished out of the sea that never touched dry ground has no place to go back to. The normal game's rules apply when it would go back.
+- With the mod switched off, floating items sink and stay where they are. An item that is already in deep water when you switch the mod on may still vanish.
 
 ## Build
 
 ```
 dotnet build -c Release
 dotnet run --project LostAndFound.Tests
+dotnet build LostAndFound/LostAndFound.csproj -c Release -t:CwanPack
 ```
 
-Needs the .NET SDK 10 or newer for the tests, and no game files.
+No game files needed. The tests need the .NET SDK 10. The last command makes the release zip in `LostAndFound/bin/cwan/`. `LostAndFoundSelfTest/` is an in-game test for ModdingToolkit's self-test runner and isn't part of the release.
 
 ## License
 

@@ -1,12 +1,11 @@
-# Your mod's entry in the CWAN catalog. It goes into CWAN-NetKAN as NetKAN/LostAndFound.netkan (see the README).
 spec_version: v1.4
 identifier: LostAndFound
 name: 'Lost and Found'
-abstract: 'Mission items and artifacts float instead of sinking, are kept when their area unloads, and go back to their place after being lost for a while.'
+abstract: 'Artifacts and mission items float instead of sinking. Leave one behind and it goes back to where you found it.'
 author: 'Wobbly-CWAN'
 license: LGPL-3.0
-game_version_min: '0.9'
-game_version_max: '1.2'
+# Only what has passed the self-test in the game. Older builds are added as their runs pass.
+game_version: '1.2'
 tags:
   - plugin
 resources:
@@ -22,10 +21,7 @@ x_netkan_version_edit:
   find: '^v'
   replace: ''
   strict: false
-# Who needs the mod in an online game. Keep it the same as [ModNetwork] in Plugin.cs.
-#   local:    only the player who wants it (visuals, UI, messages on your own screen)
-#   host:     it works when the host has it
-#   everyone: every player needs it
+# The host's game keeps and moves the items.
 x_cwan_network: host
 depends:
   - name: BepInEx
