@@ -65,52 +65,171 @@ namespace LostAndFoundSelfTest
             return true;
         }
 
-        private void FindShore()
+        private sealed class Beach
         {
-            float nearest = float.PositiveInfinity;
-            for (int d = 0; d < 16; d++)
-            {
-                var direction = Quaternion.Euler(0, d * 22.5f, 0) * Vector3.forward;
-                var dry = Vector3.zero;
-                bool hasDry = false;
-                for (int r = 10; r <= 600 && r < nearest; r += 10)
-                {
-                    if (!TryDepth(start + direction * r, out var depth, out var ground)) break;
-                    if (depth == 0)
-                    {
-                        dry = ground;
-                        hasDry = true;
-                    }
-                    if (depth <= 1.5f) continue;
-                    // The last dry sample before the deep one.
-                    if (hasDry)
-                    {
-                        nearest = r;
-                        shore = dry;
-                        sea = ground;
-                        hasShore = true;
-                    }
-                    break;
-                }
-            }
-            if (!hasShore) return;
-            landward = shore - sea;
-            landward.y = 0;
-            landward.Normalize();
+            internal Vector3 Shore, Sea, Surf, Inland, Landward;
+            internal bool HasInland, HasSurf;
+            internal float OverSea, Step;
+            internal string From;
         }
 
-        private void FindSurf()
+        // Flat ground just over the sea, with a surf to wade into and dry land behind it.
+        private IEnumerator FindBeach()
         {
-            float length = Flat(shore, sea);
-            for (float r = 1; r < length; r++)
+            var seeds = new[] { FlyTrapPlace, new Vector3(653.35f, 7.0f, 161.91f), start };
+            Beach chosen = null, waterOnly = null;
+            for (int seed = 0; seed < seeds.Length && chosen == null; seed++)
             {
-                if (!TryGround(shore - landward * r, out var ground)) continue;
-                float depth = ModWorld.WaterDepth(ground);
-                if (depth <= 0 || depth >= 0.3f) continue;
-                surf = ground;
-                hasSurf = true;
-                return;
+                yield return Go(seeds[seed]);
+                yield return Wait(3f);
+                for (int d = 0; d < 16 && chosen == null; d++)
+                {
+                    var direction = Quaternion.Euler(0, d * 22.5f, 0) * Vector3.forward;
+                    var lastDry = Vector3.zero;
+                    bool hasDry = false;
+                    for (int r = 5; r <= 300; r++)
+                    {
+                        if (!TryDepth(seeds[seed] + direction * r, out var depth, out var ground)) break;
+                        if (depth == 0)
+                        {
+                            lastDry = ground;
+                            hasDry = true;
+                        }
+                        if (depth < 2f) continue;
+                        if (!hasDry) break;
+                        var beach = new Beach { Sea = ground, From = $"seed {seed}, direction {d}" };
+                        bool water = Candidate(beach, lastDry, out var failed);
+                        bool land = water && LandBehind(beach, out failed);
+                        if (land) chosen = beach;
+                        else
+                        {
+                            Info($"beach: {beach.From} rejected: {failed}");
+                            if (water && waterOnly == null) waterOnly = beach;
+                        }
+                        break;
+                    }
+                }
             }
+            if (chosen == null && waterOnly != null)
+            {
+                chosen = waterOnly;
+                Info("beach: no candidate with land behind it");
+            }
+            if (chosen == null) yield break;
+            shore = chosen.Shore;
+            sea = chosen.Sea;
+            surf = chosen.Surf;
+            inland = chosen.Inland;
+            landward = chosen.Landward;
+            hasShore = true;
+            hasSurf = chosen.HasSurf;
+            hasInland = chosen.HasInland;
+            Info($"beach: {chosen.From}, SHORE {shore}, SURF {surf}, SEA {sea}, INLAND {inland}, shore y minus sea level {chosen.OverSea:F2}, "
+                 + $"largest 1 m step {chosen.Step:F2}");
+        }
+
+        private static bool Dry(Vector3 at, out Vector3 ground) => TryGround(at, out ground) && ModWorld.WaterDepth(ground) == 0;
+
+        // B1 to B6: what the water sections need.
+        private static bool Candidate(Beach beach, Vector3 lastDry, out string failed)
+        {
+            var seaPoint = beach.Sea;
+            var back = lastDry - seaPoint;
+            back.y = 0;
+            back.Normalize();
+            beach.Landward = back;
+            float level = SeaLevel(seaPoint);
+            bool grounded = TryGround(lastDry + back * 3, out var shorePoint);
+            beach.Shore = shorePoint;
+            beach.OverSea = shorePoint.y - level;
+            float depth = grounded ? ModWorld.WaterDepth(shorePoint) : -1;
+            if (!grounded || depth != 0 || !(beach.OverSea >= 0.2f && beach.OverSea <= 2.5f))
+            {
+                failed = $"B1 shore: ground {grounded}, water depth {depth:F2}, {beach.OverSea:F2} m over the sea";
+                return false;
+            }
+            float length = Flat(shorePoint, seaPoint);
+            if (length > 40)
+            {
+                failed = $"B2 length: {length:F1} m";
+                return false;
+            }
+            float last = shorePoint.y;
+            for (float r = 1; ; r++)
+            {
+                bool end = r >= length;
+                var at = end ? seaPoint : shorePoint - back * r;
+                if (!TryDepth(at, out _, out var ground))
+                {
+                    failed = $"B3 cliff: nothing known at {r:F0} m";
+                    return false;
+                }
+                float step = Mathf.Abs(ground.y - last);
+                if (step > 0.45f)
+                {
+                    failed = $"B3 cliff: a step of {step:F2} m at {r:F0} m";
+                    return false;
+                }
+                beach.Step = Mathf.Max(beach.Step, step);
+                last = ground.y;
+                if (end) break;
+            }
+            for (float r = 0.5f; r < length && !beach.HasSurf; r += 0.5f)
+            {
+                if (!TryGround(shorePoint - back * r, out var ground)) continue;
+                float wade = ModWorld.WaterDepth(ground);
+                if (wade < 0.05f || wade >= 0.3f) continue;
+                beach.Surf = ground;
+                beach.HasSurf = true;
+            }
+            if (!beach.HasSurf)
+            {
+                failed = $"B4 surf: no depth of 0.05 to 0.3 m in {length:F1} m";
+                return false;
+            }
+            if (float.IsNaN(level) || SquareGone(seaPoint))
+            {
+                failed = $"B5 sea: level {level:F2}, square gone {SquareGone(seaPoint)}";
+                return false;
+            }
+            var across = Vector3.Cross(Vector3.up, back);
+            foreach (var offset in new[] { back, -back, across, -across })
+            {
+                bool there = TryGround(shorePoint + offset, out var ground);
+                float step = Mathf.Abs(ground.y - shorePoint.y);
+                if (there && step <= 0.45f) continue;
+                failed = $"B6 standable: ground {there}, {step:F2} m off 1 m away";
+                return false;
+            }
+            // For a beach taken without B7 and B8.
+            beach.HasInland = Dry(shorePoint + back * 45, out beach.Inland);
+            failed = null;
+            return true;
+        }
+
+        // B7 and B8: what the land sections ask for through Along and at SHORE.
+        private static bool LandBehind(Beach beach, out string failed)
+        {
+            var back = beach.Landward;
+            if (!beach.HasInland || beach.Inland.y - beach.Shore.y > 15)
+            {
+                failed = $"B7 inland: dry {beach.HasInland}, {beach.Inland.y - beach.Shore.y:F2} m above SHORE";
+                return false;
+            }
+            foreach (var metres in new[] { -25, -15, -5, 5, 20, 40, 60, 100 })
+            {
+                if (Dry(beach.Inland + back * metres, out _)) continue;
+                failed = $"B7 land behind: no dry ground at INLAND{metres:+0;-0} m";
+                return false;
+            }
+            foreach (var metres in new[] { 10, 35 })
+            {
+                if (TryGround(beach.Shore + back * metres, out _)) continue;
+                failed = $"B8 ground: none at SHORE+{metres} m";
+                return false;
+            }
+            failed = null;
+            return true;
         }
 
         private IEnumerator FindFar()
@@ -220,8 +339,8 @@ namespace LostAndFoundSelfTest
             if (!character.Ok) yield break;
             start = Player.Position.Value;
 
-            FindShore();
-            Check("SHORE and SEA are found", hasShore, hasShore ? $"shore {shore}, sea {sea}" : "no deep water with dry ground before it within 600 m of " + start);
+            yield return FindBeach();
+            Check("SHORE and SEA are found", hasShore, hasShore ? $"shore {shore}, sea {sea}" : "no beach near the three seeds, START " + start);
             if (hasShore && float.IsNaN(SeaLevel(sea)))
             {
                 Check("SEA has a water surface", false, "no deep water trigger over " + sea);
@@ -230,9 +349,13 @@ namespace LostAndFoundSelfTest
             if (hasShore)
             {
                 yield return Go(shore);
-                hasInland = TryGround(shore + landward * 45, out inland) && ModWorld.WaterDepth(inland) == 0;
+                yield return Wait(6f);
+                var at = Player.Position;
+                Check("SHORE: the player is still within 3 m after 6 s",
+                      at.HasValue && Flat(at.Value, shore) <= 3 && Mathf.Abs(at.Value.y - shore.y) <= 2,
+                      at.HasValue ? $"{Flat(at.Value, shore):F2} m flat, {at.Value.y - shore.y:+0.00;-0.00} m up" : "no position");
+                Check("SHORE: the player is alive", Player.IsDead == false, "dead " + Player.IsDead);
                 Check("INLAND is dry ground 45 m past SHORE", hasInland, inland.ToString());
-                FindSurf();
                 Check("SURF is found", hasSurf, surf.ToString());
 
                 var names = Enumerable.Range(0, 32).Where(i => (Game.GroundMask & (1 << i)) != 0).Select(LayerMask.LayerToName);
