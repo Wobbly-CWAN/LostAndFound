@@ -145,6 +145,7 @@ namespace LostAndFound
             record.World = world;
             record.Body = body;
             record.AssetId = Game.AssetId(item);
+            record.Name = Game.NameOf(item);
             record.Half = Game.HeightOf(item) / 2;
         }
 
@@ -198,6 +199,7 @@ namespace LostAndFound
                 FromScene = fromScene,
             };
             Bind(record, fresh, world, body);
+            record.LastSeen = old.LastSeen;
             // The hand takes hold of the new object before this runs, when it had no record yet.
             if (fresh.HasGrabbers()) record.Rescued = false;
             ByItem[record.Id] = record;
@@ -226,6 +228,9 @@ namespace LostAndFound
             if (gone != null)
                 foreach (var record in gone)
                 {
+                    if (record.Kept)
+                        Plugin.LogLines.LogInfo($"{record.Name}: gone, and not by this mod; last seen at {record.LastSeen}, clock {record.Clock:F0}, parked {record.Parked}, "
+                                                + $"from scene {record.FromScene}, its square loaded {Game.SquareLoaded(record.LastSeen)}, players {string.Join(" ", Game.PlayerPositions())}");
                     record.DisposeClaim();
                     ByItem.Remove(record.Id);
                     Graves[record.Id] = (record, now);
@@ -249,6 +254,7 @@ namespace LostAndFound
                 if (record.RoomSeen >= 2) Keep.Unpark(record);
             }
             var position = record.Position;
+            record.LastSeen = position;
             bool held = item.HasGrabbers();
             float speed = record.Body.velocity.magnitude;
             Trail(record, position, held, speed, now);

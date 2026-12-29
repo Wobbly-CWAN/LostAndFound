@@ -14,6 +14,8 @@ namespace LostAndFound
         internal WorldDynamicObject World;
         internal Rigidbody Body;
         internal string AssetId;
+        internal string Name;
+        internal Vector3 LastSeen;
         internal float Half;
 
         internal Vector3 Origin;
