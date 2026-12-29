@@ -10,8 +10,8 @@
     <BepInExPluginGuid>cwan.lostandfound</BepInExPluginGuid>
     <!-- The oldest toolkit the mod needs: the package it builds against, MyPluginInfo.TOOLKIT_MIN and the netkan's min_version. -->
     <ToolkitVersion>0.7.0</ToolkitVersion>
-    <!-- Steam only for now. Both editions: -p:Editions="Steam%3BGamePass" -->
-    <Editions Condition="'$(Editions)' == ''">Steam</Editions>
+    <!-- Steam and PC Game Pass: net472 and net6.0, with a zip for each. -->
+    <Editions Condition="'$(Editions)' == ''">Steam;GamePass</Editions>
     <!-- Private game members are reached by reflection only and listed in compat/reflect.txt. -->
     <GameIgnoresAccessChecks>false</GameIgnoresAccessChecks>
   </PropertyGroup>
