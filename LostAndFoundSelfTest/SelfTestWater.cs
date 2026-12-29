@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Linq;
 using LostAndFound;
 using ModdingToolkit;
 using UnityEngine;
@@ -10,6 +11,7 @@ namespace LostAndFoundSelfTest
     public partial class SelfTest
     {
         private GameObject barrier;
+        private GameObject mask;
         private Spawned rescued;
 
         private Vector3 Under(Vector3 at) => new Vector3(at.x, SeaLevel(at) - 2, at.z);
@@ -91,7 +93,7 @@ namespace LostAndFoundSelfTest
             Mover.Place(item.Record, Under(sea));
             yield return Floats("3", item);
             if (item.Record == null) yield break;
-            Info($"3: waters while floating: {item.Record.Waters.Count}, in a mask {item.Record.InMask}");
+            Info($"3: waters while floating: {item.Record.Waters.Count}, in a mask {Floater.Masked(item.Record)}");
             Mover.Place(item.Record, inland);
             yield return Wait(1f);
             Info($"3: waters after leaving: {item.Record?.Waters.Count}");
@@ -115,6 +117,71 @@ namespace LostAndFoundSelfTest
             var stays = new Outcome();
             yield return Stays(() => item.Go && Vector3.Distance(item.Record.Position, at) <= 0.5f, 8f, stays);
             Check("4: it stays where it came to rest for 8 s", stays.Ok, item.Go ? $"{Vector3.Distance(item.Record.Position, at):F2} m away" : "destroyed");
+        }
+
+        private void RemoveMask()
+        {
+            if (mask) Object.Destroy(mask);
+        }
+
+        /// <summary>The game's mask field, its exit call and its grab hook.</summary>
+        private IEnumerator Hooks()
+        {
+            if (!Need("3h", (hasShore, "SHORE and SEA"), (hasInland, "INLAND"), (artifact != null, "ARTIFACT"))) yield break;
+            yield return Go(shore);
+            var item = new Spawned();
+            yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
+            if (item.Record == null) yield break;
+            Mover.Place(item.Record, Under(sea));
+            yield return Floats("3h", item);
+            if (item.Record == null) yield break;
+
+            // The mask, built in the same order as the barrier.
+            RemoveMask();
+            mask = new GameObject("LostAndFoundSelfTest mask");
+            mask.transform.position = item.Record.Position;
+            var box = mask.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = new Vector3(6, 40, 6);
+            mask.AddComponent<WaterMask>();
+            var marked = new Outcome();
+            yield return Until(() => item.Record == null || Floater.Masked(item.Record), 3f, marked);
+            Check("3h: the game marks the artifact as inside the mask",
+                marked.Ok && item.Record != null && TryRead(item.Item, "waterMask", out var held) && (held as Object) != null,
+                $"{marked.Seconds:F1} s");
+            var let = new Outcome();
+            yield return Until(() => item.Record == null || (item.Record.Claim == null && !item.Record.Wet), 3f, let);
+            Check("3h: inside a mask the mod lets go of it", let.Ok && item.Record != null, Floating(item));
+            RemoveMask();
+            var cleared = new Outcome();
+            yield return Until(() => item.Record == null || !Floater.Masked(item.Record), 3f, cleared);
+            Check("3h: with the mask destroyed the mark is gone", cleared.Ok && item.Record != null, $"{cleared.Seconds:F1} s");
+            if (item.Record == null) yield break;
+            yield return Floats("3h, after the mask", item);
+            if (item.Record == null) yield break;
+
+            // The game's exit call. Moved directly, not by Mover.Place, whose re-read would empty the set by itself.
+            int before = item.Record.Waters.Count;
+            item.Record.Body.transform.position = inland + Vector3.up;
+            Physics.SyncTransforms();
+            var left = new Outcome();
+            yield return Until(() => item.Record == null || item.Record.Waters.Count == 0, 3f, left);
+            int now = item.Record?.Waters.Count ?? -1;
+            Check("3h: carried out of the sea, the game's exit call takes its water off the record",
+                item.Record != null && before > 0 && now < before, $"{before} before, {now} now");
+            if (item.Record == null) yield break;
+
+            // The grab hook, by a direct call: no hand is automated.
+            var hand = FindAll(typeof(RagdollHandJoint)).Select(o => o as RagdollHandJoint).FirstOrDefault(h => h);
+            var who = FindAll(typeof(PlayerCharacter)).Select(o => o as PlayerCharacter).FirstOrDefault(c => c);
+            Check("3h: a player and a hand are there", hand && who);
+            if (!hand || !who) yield break;
+            item.Record.Rescued = true;
+            item.Item.OnPlayerArmGrab(who, hand);
+            Check("3h: a direct call of the game's grab method runs the mod's hook",
+                !item.Record.Rescued && item.Item.HasGrabbers());
+            item.Item.OnPlayerArmRelease(who, hand);
+            Check("3h: after the release call nothing holds it", !item.Item.HasGrabbers());
         }
 
         // ================================================================== the barrier

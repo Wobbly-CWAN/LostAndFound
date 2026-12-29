@@ -132,6 +132,9 @@ namespace LostAndFoundSelfTest
             yield return Clean();
             yield return Stamped("3 float", Float());
             yield return Clean();
+            yield return Stamped("3h hooks", Hooks());
+            RemoveMask();
+            yield return Clean();
             yield return Stamped("4 shallow", Shallow());
             yield return Clean();
             yield return Stamped("5 barrier", BarrierRescue());
@@ -172,6 +175,7 @@ namespace LostAndFoundSelfTest
             if (paceValue != null) paceValue.SetValue(pace, paceWas);
             EndFlood();
             RemoveBarrier();
+            RemoveMask();
         }
 
         private IEnumerator Loaded()
