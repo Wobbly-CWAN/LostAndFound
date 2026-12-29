@@ -67,10 +67,12 @@ namespace LostAndFoundSelfTest
             Check("11: spawned in the water, it has a record", recorded.Ok);
             if (!recorded.Ok) yield break;
             Check("11: and its water", born.Record.Waters.Count > 0);
+            var up2 = new Outcome();
+            yield return Until(() => born.Go && AtSurface(born) && born.Record != null && born.Record.Body.velocity.magnitude < 0.5f, 20f, up2);
+            Check("11: spawned in the water, it comes to the surface", up2.Ok, $"{up2.Seconds:F1} s, {Floating(born)}");
             var alive = new Outcome();
-            yield return Stays(() => born.Go, 12f, alive);
-            Check("11: it is alive 12 s later", alive.Ok, $"destroyed after {alive.Seconds:F1} s");
-            Check("11: and at the surface", born.Go && AtSurface(born), Floating(born));
+            yield return Stays(() => born.Go && AtSurface(born), 5f, alive);
+            Check("11: and it is still there 5 s later", alive.Ok, Floating(born));
         }
 
         private IEnumerator Leave()
