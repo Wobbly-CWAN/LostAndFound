@@ -2,6 +2,12 @@
 
 A Wobbly Life mod for mission items and museum artifacts. Drop one in the sea and it floats instead of being gone.
 
+## Screenshots
+
+<a href="screenshots/01-floating-artifact.jpg"><img src="screenshots/01-floating-artifact.jpg" width="270" alt="An artifact floating off a beach" title="An artifact floating off a beach"></a>
+<a href="screenshots/02-mission-items.jpg"><img src="screenshots/02-mission-items.jpg" width="270" alt="Mission items floating in the water" title="Mission items floating in the water"></a>
+<a href="screenshots/03-settings.jpg"><img src="screenshots/03-settings.jpg" width="270" alt="The Lost and Found page in the Mods window" title="The Lost and Found page in the Mods window"></a>
+
 ## What you need
 
 - Wobbly Life on Steam (game version 1.0, 1.1 or 1.2) or on PC Game Pass (1.2)
