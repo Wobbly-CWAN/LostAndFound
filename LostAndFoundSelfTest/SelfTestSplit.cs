@@ -37,14 +37,16 @@ namespace LostAndFoundSelfTest
                 yield break;
             }
             Bad.Clear();
-            var parts = new (string name, Func<IEnumerator> body)[]
+            var parts = new (string name, Func<IEnumerator> body, float limit)[]
             {
-                ("14.1", SplitPositions), ("14.2-3", SplitTimer), ("14.4", SplitCancel), ("14.5 and 14.11", SplitOrigin), ("14.6", SplitRules),
-                ("14.7", SplitHeld), ("14.8", SplitKeep), ("14.9", SplitFloat), ("14.12", SplitSwitch), ("14.10", SplitDrop),
+                ("14.1", SplitPositions, 250f), ("14.2-3", SplitTimer, 250f), ("14.4", SplitCancel, 250f), ("14.5 and 14.11", SplitOrigin, 250f),
+                ("14.6", SplitRules, 250f), ("14.7", SplitHeld, 450f), ("14.8", SplitKeep, 250f), ("14.9", SplitFloat, 250f),
+                ("14.12", SplitSwitch, 250f), ("14.10", SplitDrop, 250f), ("14.13", SplitDropHeld, 400f),
             };
-            foreach (var (name, body) in parts)
+            foreach (var (name, body, limit) in parts)
             {
-                yield return Stamped(name, body(), 250f);
+                yield return Stamped(name, body(), limit);
+                activeGrab?.Release();
                 Tuning.TimeoutOverride = 300;
                 yield return Clean();
             }
@@ -212,23 +214,49 @@ namespace LostAndFoundSelfTest
             yield return AtRest(item, 10f, rest);
             var grab = new Grab();
             yield return HandGrab(Second, item.Item, grab);
-            if (grab.Item == null) yield break;
+            if (!grab.Ok) { Skip("14: the held checks for player 2", "the grab did not hold"); yield break; }
             yield return Frames(3);
-            Check("14: player 2 holds it" + grab.Mark, grab.Ok && item.Record != null && item.Item.HasGrabbers() && item.Record.Clock == 0, Where(item));
-            if (item.Record == null) yield break;
+            Check("14: player 2 holds it", item.Record != null && item.Item.HasGrabbers() && item.Record.Clock == 0, Where(item));
+            if (item.Record == null) { grab.Release(); yield break; }
             yield return Go(stand);
             var stays = new Outcome();
-            yield return Stays(() => item.Item.HasGrabbers() && !Home(item), 10f, stays);
-            Check("14: held by player 2, player 1 at the origin does not bring it home" + grab.Mark, stays.Ok, Where(item));
+            yield return Stays(() => item.Go && item.Item.HasGrabbers() && !Home(item), 30f, stays);
+            Check("14: held by player 2 for 30 s, player 1 at the origin does not bring it home", stays.Ok, Where(item));
+            grab.Release();
             if (item.Record == null) yield break;
+            var free = new Outcome();
+            yield return Until(() => item.Go && !item.Item.HasGrabbers(), 2f, free);
+            Check("14: player 2 lets go of the button and nothing holds it", free.Ok, Where(item));
+            if (item.Record == null) yield break;
+            var lay = item.Record.Position;
+            var there = new Outcome();
+            yield return Stays(() => item.Record != null && Vector3.Distance(item.Record.Position, lay) <= 3, 5f, there);
+            Check("14: it stays where player 2 let go", there.Ok, Where(item));
+
+            yield return Go(far);
+            yield return Go2(far);
+            yield return ClockRuns("14: after player 2 let go its clock runs", item);
+            // Player 2 first: player 1 at the origin with nobody at the item would send it home.
+            yield return Go2(beside);
+            yield return Go(stand);
+            var loose = new Outcome();
+            yield return Until(() => item.Go && !item.Go.transform.Find("Physics Holder"), 40f, loose);
+            if (item.Record == null || !loose.Ok) { Check("14: it is loose again with both back", false, Where(item)); yield break; }
+            var rest2 = new Outcome();
+            yield return AtRest(item, 10f, rest2);
+
+            var again = new Grab();
+            yield return HandGrab(Second, item.Item, again);
+            if (!again.Ok) { Skip("14: the move while player 2 holds it", "the grab did not hold"); yield break; }
+            yield return Frames(3);
             Mover.Place(item.Record, inland);
             var let = new Outcome();
             yield return Until(() => !item.Item.HasGrabbers(), 1f, let);
-            Check("14: the move lets go of player 2's hand" + grab.Mark, let.Ok, Where(item));
-            grab.Release();
+            Check("14: the move lets go of player 2's hand", let.Ok, Where(item));
+            again.Release();
             yield return Wait(1f);
-            Check("14: after the release the record is clean" + grab.Mark,
-                  item.Record != null && !item.Record.Rescued && item.Record.Clock == 0 && !item.Item.HasGrabbers() && grab.Hand && !grab.Hand.IsGrabbing(),
+            Check("14: after the release the record is clean",
+                  item.Record != null && !item.Record.Rescued && item.Record.Clock == 0 && !item.Item.HasGrabbers() && again.Hand && !again.Hand.IsGrabbing(),
                   Where(item));
         }
 
@@ -331,6 +359,36 @@ namespace LostAndFoundSelfTest
             var home = new Outcome();
             yield return Until(() => Home(item), mpTimeout.Value + 20, home);
             Check("14: it goes home at the timeout after the drop-out", home.Ok, Where(item));
+        }
+
+        // After 14.10, which drops player 2: joins again and drops out with the item in hand.
+        private IEnumerator SplitDropHeld()
+        {
+            yield return Go(shore);
+            var joined = new Outcome();
+            yield return JoinLocalPlayer(joined);
+            if (!joined.Ok || Second == null) { Check("14: player 2 joins again", false, $"{Net.LocalPlayers.Count} local players"); yield break; }
+            yield return Go2(shore);
+            var item = new Spawned();
+            yield return MakeItem(artifact, inland + Vector3.up, item, "the artifact");
+            if (item.Record == null) yield break;
+            var rest = new Outcome();
+            yield return AtRest(item, 10f, rest);
+            var grab = new Grab();
+            yield return HandGrab(Second, item.Item, grab);
+            if (!grab.Ok) { Skip("14: player 2 drops out while holding it", "the grab did not hold"); yield break; }
+            using (var log = new LogCapture(true))
+            {
+                var dropped = new Outcome();
+                yield return DropLocalPlayer(dropped);
+                yield return Wait(5f);
+                var hands = Grabbers(item, out int count);
+                Check("14: nothing holds it 5 s after player 2 dropped out", dropped.Ok && item.Go && count == 0,
+                      $"dropped {dropped.Ok}, {hands}; {Where(item)}");
+                Noise("14", log);
+            }
+            yield return Go(far);
+            yield return ClockRuns("14: with player 2 gone its clock runs", item);
         }
     }
 }

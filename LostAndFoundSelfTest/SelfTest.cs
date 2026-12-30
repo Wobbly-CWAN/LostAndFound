@@ -138,6 +138,7 @@ namespace LostAndFoundSelfTest
             Plugin.Enabled.Value = true;
             QuietDisasters();
             Ears();
+            HandDrive.Install(line => { handLines.Add(line); Info(line); });
             said = (_, e) =>
             {
                 Said.Add(e.Data?.ToString());
@@ -219,6 +220,7 @@ namespace LostAndFoundSelfTest
         private void RestoreMod()
         {
             Tuning.TimeoutOverride = 0;
+            HandDrive.Clear();
             if (deathWatch != null) StopCoroutine(deathWatch);
             if (paceWatch != null) StopCoroutine(paceWatch);
             if (said != null) Plugin.LogLines.LogEvent -= said;

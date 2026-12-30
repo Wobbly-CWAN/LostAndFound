@@ -29,6 +29,15 @@ namespace LostAndFoundSelfTest
             return false;
         }
 
+        /// <summary>Makes a kill barrier leave characters alone; false where its field isn't there.</summary>
+        [SuppressMessage("GamePass", "CWAN006", Justification = "Steam build only; no hand drives a grab on Game Pass.")]
+        private static bool SparePlayers(DestroyBarrier barrier)
+        {
+            var field = typeof(DestroyBarrier).GetField("bDestroyCharacters", BindingFlags.Instance | BindingFlags.NonPublic);
+            field?.SetValue(barrier, false);
+            return field != null;
+        }
+
         /// <summary>The items of a game array or list; false for anything else.</summary>
         private static bool TryItems(object value, out IEnumerable<object> items)
         {

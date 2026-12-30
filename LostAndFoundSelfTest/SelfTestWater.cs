@@ -186,7 +186,7 @@ namespace LostAndFoundSelfTest
 
         // ================================================================== the barrier
 
-        private Vector3 BuildBarrier(float height)
+        private Vector3 BuildBarrier(float height, bool sparePlayers = false)
         {
             RemoveBarrier();
             TryGround(shore + landward * 35, out var ground);
@@ -195,7 +195,8 @@ namespace LostAndFoundSelfTest
             var box = barrier.AddComponent<BoxCollider>();
             box.isTrigger = true;
             box.size = new Vector3(4, 2, 4);
-            barrier.AddComponent<DestroyBarrier>();
+            var destroyer = barrier.AddComponent<DestroyBarrier>();
+            if (sparePlayers && !SparePlayers(destroyer)) Check("the test barrier can spare players", false);
             return barrier.transform.position;
         }
 

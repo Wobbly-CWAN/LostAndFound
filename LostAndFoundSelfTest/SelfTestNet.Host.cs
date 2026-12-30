@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using LostAndFound;
 using ModdingToolkit;
@@ -121,6 +122,7 @@ namespace LostAndFoundSelfTest
             {
                 if (!Wanted(name)) continue;
                 yield return Stamped(name, body(), limit);
+                activeGrab?.Release();
                 Tuning.TimeoutOverride = 300;
                 RemoveBarrier();
                 yield return Clean();
@@ -337,58 +339,118 @@ namespace LostAndFoundSelfTest
 
         // ================================================================== N5: held by the guest
 
-        /// <summary>A grab by a player's hand, made by the host; where the joint doesn't hold, the game's grab method alone.</summary>
+        /// <summary>A real grab by a player's hand, made by the host with that arm's button kept pressed.</summary>
         private sealed class Grab
         {
-            internal bool Ok, Direct;
+            internal bool Ok;
             internal RagdollHandJoint Hand;
             internal PlayerCharacter Who;
-            internal DynamicObject Item;
-
-            internal string Mark => Direct ? " (direct call)" : "";
 
             internal void Release()
             {
-                if (!Hand) return;
-                if (Direct && Item) Item.OnPlayerArmRelease(Who, Hand);
-                Hand.ForceUngrab();
+                if (Who) HandDrive.Let(Who);
             }
         }
 
+        // What the hands said since the last grab began.
+        private readonly List<string> handLines = new List<string>();
+        // Let go after every section, also one that ran out of time.
+        private Grab activeGrab;
+
+        private static bool Holds(RagdollHandJoint hand, DynamicObject item) =>
+            hand && item && item.HasGrabbers() && hand.IsGrabbingObject(item.gameObject);
+
         private IEnumerator HandGrab(ModPlayer player, DynamicObject item, Grab grab)
         {
+            if (!HandDrive.Available) { Skip("grab", "no input driver on this edition"); yield break; }
             var pc = player?.GameController as PlayerController;
             var who = pc ? pc.GetPlayerCharacter() : null;
-            var hands = who ? who.GetComponentsInChildren<RagdollHandJoint>() : null;
-            if (hands == null || hands.Length == 0 || !item) { Check("grab: a hand and the item are there", false, $"{player}"); yield break; }
-            var hand = hands[0];
+            var hand = who && who.GetPlayerBody() ? who.GetPlayerBody().GetLeftHand() : null;
+            if (!hand || !item) { Check("grab: a hand and the item are there", false, $"{player}"); yield break; }
             grab.Hand = hand;
             grab.Who = who;
-            grab.Item = item;
-            var body = item.GetRigidbody();
-            body.velocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
-            body.transform.position = hand.transform.position + who.transform.forward * 0.3f;
-            Physics.SyncTransforms();
-            hand.SetPointing(true, true);
-            hand.ForceGrab(item.gameObject, null, true);
-            var made = new Outcome();
-            yield return Until(() => item.HasGrabbers(), 2f, made);
-            var held = new Outcome();
-            if (made.Ok) yield return Stays(() => item.HasGrabbers(), 3f, held);
-            if (made.Ok && held.Ok)
+            activeGrab = grab;
+            var lay = item.transform.position;
+            handLines.Clear();
+            for (int attempt = 1; attempt <= 2 && item && hand; attempt++)
             {
-                Info("grab: joint made, held for 3 s");
-                grab.Ok = true;
-                yield break;
+                HandDrive.Watch(hand);
+                HandDrive.Press(who);
+                yield return Wait(0.7f);
+                if (!item || !hand) break;
+                var body = item.GetRigidbody();
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                var anchor = hand.GetAnchorTransform().position;
+                var direction = anchor - who.GetPlayerPosition();
+                direction.y = 0;
+                if (direction.magnitude < 0.001f) direction = who.transform.forward;
+                body.transform.position = anchor + direction.normalized * (FlatSize(item) / 2 + 0.05f);
+                Physics.SyncTransforms();
+                // Once: a second call lets go and grabs again.
+                hand.ForceGrab(item.gameObject, null, true);
+                var made = new Outcome();
+                yield return Until(() => Holds(hand, item), 1f, made);
+                var held = new Outcome();
+                if (made.Ok) yield return Stays(() => Holds(hand, item), 3f, held);
+                float gap = item && hand ? Vector3.Distance(hand.GetAnchorTransform().position, item.transform.position) : -1;
+                Info($"grab: attempt {attempt}, made {made.Ok}, held 3 s {held.Ok}, hand to item {gap:F2} m");
+                if (made.Ok && held.Ok)
+                {
+                    grab.Ok = true;
+                    yield break;
+                }
+                if (attempt == 1 && item && TryGround(lay, out var ground))
+                {
+                    var again = item.GetRigidbody();
+                    again.velocity = Vector3.zero;
+                    again.angularVelocity = Vector3.zero;
+                    again.transform.position = ground + Vector3.up * (Game.HeightOf(item) / 2 + 0.05f);
+                    Physics.SyncTransforms();
+                }
             }
-            Info($"grab: fallback, direct call (joint made {made.Ok}, held {held.Ok}, hand grabbing {hand.IsGrabbing()})");
-            hand.ForceUngrab();
-            yield return Frames(2);
-            item.OnPlayerArmGrab(who, hand);
-            grab.Direct = true;
-            grab.Ok = item.HasGrabbers();
+            Check("grab: a real hand holds it for 3 s", false, handLines.Count == 0 ? "no let-go or break line" : string.Join(" | ", handLines.ToArray()));
+            grab.Release();
         }
+
+        /// <summary>The longer level side of an item's solid colliders.</summary>
+        private static float FlatSize(DynamicObject item)
+        {
+            bool found = false;
+            var bounds = new Bounds();
+            foreach (var collider in item.GetComponentsInChildren<Collider>())
+            {
+                if (collider.isTrigger || !collider.enabled) continue;
+                if (found) bounds.Encapsulate(collider.bounds);
+                else bounds = collider.bounds;
+                found = true;
+            }
+            return found ? Mathf.Max(bounds.size.x, bounds.size.z) : 0;
+        }
+
+        /// <summary>How many hands an item lists, and how many of those are destroyed.</summary>
+        private static string Grabbers(Spawned item, out int count)
+        {
+            var hands = item.Go ? item.Item.GetGrabbers() : null;
+            count = hands == null ? 0 : hands.Count;
+            int dead = 0;
+            for (int i = 0; i < count; i++)
+                if (!hands[i]) dead++;
+            return $"{count} grabbers, {dead} destroyed";
+        }
+
+        private IEnumerator ClockRuns(string check, Spawned item)
+        {
+            if (item.Record == null) { Check(check, false, Where(item)); yield break; }
+            var lay = item.Record.Position;
+            var running = new Outcome();
+            yield return Until(() => item.Record != null && SquareGone(lay) && item.Record.Clock > 2, 60f, running);
+            Check(check, running.Ok, Where(item));
+        }
+
+        // The game's own line at a leave or drop-out while holding: counted, not failed.
+        private static void Noise(string where, LogCapture log) =>
+            Info($"{where}: {log.Lines.Count(l => l.Contains("Coroutine couldn't be started"))} 'Coroutine couldn't be started' lines");
 
         private IEnumerator GuestHolds()
         {
@@ -407,31 +469,46 @@ namespace LostAndFoundSelfTest
             yield return AtRest(item, 10f, rest);
             var grab = new Grab();
             yield return HandGrab(RemotePlayer, item.Item, grab);
-            if (grab.Item == null) yield break;
+            if (!grab.Ok) { Skip("N5: the held checks", "the grab did not hold"); yield break; }
             yield return Frames(3);
-            Check("N5: the grab registers on the host" + grab.Mark,
-                  grab.Ok && item.Record != null && item.Item.HasGrabbers() && item.Record.Clock == 0 && !item.Record.Rescued, Where(item));
-            if (item.Record == null) yield break;
+            Check("N5: the grab registers on the host",
+                  item.Record != null && item.Item.HasGrabbers() && item.Record.Clock == 0 && !item.Record.Rescued, Where(item));
+            if (item.Record == null) { grab.Release(); yield break; }
             yield return Go(stand);
             var stays = new Outcome();
-            yield return Stays(() => item.Item.HasGrabbers() && !Home(item), 10f, stays);
-            Check("N5: a held item does not go home" + grab.Mark, stays.Ok, Where(item));
+            yield return Stays(() => item.Go && item.Item.HasGrabbers() && !Home(item), 30f, stays);
+            Check("N5: a held item does not go home for 30 s", stays.Ok, Where(item));
+            grab.Release();
+            if (item.Record == null) yield break;
+            var free = new Outcome();
+            yield return Until(() => item.Go && !item.Item.HasGrabbers(), 2f, free);
+            Check("N5: the guest lets go of the button and nothing holds it", free.Ok, Where(item));
+            if (item.Record == null) yield break;
+            var lay = item.Record.Position;
+            var there = new Outcome();
+            yield return Stays(() => item.Record != null && Vector3.Distance(item.Record.Position, lay) <= 3, 5f, there);
+            Check("N5: it stays where the guest let go", there.Ok, Where(item));
             if (item.Record == null) yield break;
 
+            var again = new Grab();
+            yield return HandGrab(RemotePlayer, item.Item, again);
+            if (!again.Ok) { Skip("N5: the move while held", "the grab did not hold"); yield break; }
+            yield return Frames(3);
             var stood = RemotePlayer?.Position ?? Vector3.zero;
             Mover.Place(item.Record, inland);
             var let = new Outcome();
             yield return Until(() => !item.Item.HasGrabbers(), 1f, let);
-            Check("N5: the move lets go" + grab.Mark, let.Ok, Where(item));
-            Check("N5: the item is at home" + grab.Mark, item.Go && Vector3.Distance(item.Item.transform.position, inland) <= 3, Where(item));
+            Check("N5: the move lets go", let.Ok, Where(item));
+            Check("N5: the item is at home", item.Go && Vector3.Distance(item.Item.transform.position, inland) <= 3, Where(item));
             yield return Wait(1f);
             var now = RemotePlayer?.Position;
-            Check("N5: the guest's character is alive and was not dragged along" + grab.Mark,
+            Check("N5: the guest's character is alive and was not dragged along",
                   RemotePlayer?.IsDead == false && now.HasValue && Vector3.Distance(now.Value, stood) <= 5,
                   $"dead {RemotePlayer?.IsDead}, stood {stood}, now {now}");
-            yield return See("N5: the guest sees it at home" + grab.Mark, item.NetId, item.Record.Position, 1.5f, 5);
-            Check("N5: the guest's hand is free" + grab.Mark, grab.Hand && !grab.Hand.IsGrabbing());
-            grab.Release();
+            yield return See("N5: the guest sees it at home", item.NetId, item.Record.Position, 1.5f, 5);
+            again.Release();
+            yield return Wait(0.5f);
+            Check("N5: the guest's hand is free", again.Hand && !again.Hand.IsGrabbing());
         }
 
         // ================================================================== N6: the twin rule with a guest
@@ -546,10 +623,12 @@ namespace LostAndFoundSelfTest
             yield return MoveG(guestAt);
             var grab = new Grab();
             yield return HandGrab(RemotePlayer, held.Item, grab);
-            if (!grab.Ok) { Check("N7: the guest holds the second artifact", false, Where(held)); yield break; }
+            if (!grab.Ok) { Skip("N7: the held rescue", "the grab did not hold"); yield break; }
             // Under the ground, as section 5's second barrier: this item has no trail, and the ring search only looks
             // above the contact point.
-            centre = BuildBarrier(-3);
+            // It kills characters by default, and the joint can pull the guest into it.
+            centre = BuildBarrier(-3, true);
+            Said.Clear();
             var inside = centre - Vector3.up * (Game.HeightOf(held.Item) / 2 + 0.1f);
             var rescuedNow = new Outcome();
             yield return Until(() =>
@@ -559,9 +638,10 @@ namespace LostAndFoundSelfTest
                 Physics.SyncTransforms();
                 return false;
             }, 5f, rescuedNow);
-            yield return Rescue("N7", ", out of the guest's hand" + grab.Mark, held, centre, rescuedNow.Ok);
-            Check("N7: nothing holds it after the rescue" + grab.Mark, held.Go && !held.Item.HasGrabbers(), Where(held));
-            Check("N7: the guest's character is alive" + grab.Mark, RemotePlayer?.IsDead == false, "dead " + RemotePlayer?.IsDead);
+            Info("N7: held rescue, search step 1 expected: " + (Said.LastOrDefault(s => s != null && s.Contains("search step")) ?? "no rescue line"));
+            yield return Rescue("N7", ", out of the guest's hand", held, centre, rescuedNow.Ok);
+            Check("N7: nothing holds it after the rescue", held.Go && !held.Item.HasGrabbers(), Where(held));
+            Check("N7: the guest's character is alive", RemotePlayer?.IsDead == false, "dead " + RemotePlayer?.IsDead);
             grab.Release();
         }
 
@@ -637,18 +717,22 @@ namespace LostAndFoundSelfTest
             if (held.Record == null) yield break;
             var grab = new Grab();
             yield return HandGrab(RemotePlayer, held.Item, grab);
-            if (!grab.Ok) Check("N8: the guest holds L2", false, Where(held));
+            if (!grab.Ok) Skip("N8: the holder leaves while holding it", "the grab did not hold");
             else
             {
-                bool free = false, alive = false;
+                bool alive = false;
                 var quick = new Outcome();
-                yield return ClientRejoin(quick, 10f, () => AfterHolderLeft(held, ok => free = ok), null, true);
+                // The button stays pressed through the leave.
+                using (var log = new LogCapture(true))
+                {
+                    yield return ClientRejoin(quick, 10f, () => AfterHolderLeft(held), null, true);
+                    Noise("N8", log);
+                }
                 Check("N8: the holder leaves and comes back", quick.Ok, quick.Detail);
-                Check("N8: nothing holds it 5 s after the holder left" + grab.Mark, free, Where(held));
                 var still = new Outcome();
                 if (held.Record != null) yield return AtRest(held, 10f, still);
                 alive = held.Go && held.Record != null && still.Ok;
-                Check("N8: it still has its record, is alive and at rest" + grab.Mark, alive, Where(held));
+                Check("N8: it still has its record, is alive and at rest", alive, Where(held));
             }
             yield return Clean();
 
@@ -673,10 +757,15 @@ namespace LostAndFoundSelfTest
                   unloaded && pinned && went, $"unloaded {unloaded}, pinned {pinned}, home {went}; {Where(last)}");
         }
 
-        private IEnumerator AfterHolderLeft(Spawned item, Action<bool> free)
+        private IEnumerator AfterHolderLeft(Spawned item)
         {
             yield return Wait(5f);
-            free(item.Go && !item.Item.HasGrabbers());
+            var hands = Grabbers(item, out int count);
+            Check("N8: nothing holds it 5 s after the holder left", item.Go && count == 0, hands + "; " + Where(item));
+            // The clock running is better proof than the list that it is not stuck.
+            yield return Go(far);
+            yield return ClockRuns("N8: with the holder gone its clock runs", item);
+            yield return Go(shore);
         }
 
         private IEnumerator AfterLastLeft(Spawned item, Vector3 lay, Action<bool, bool, bool> result)

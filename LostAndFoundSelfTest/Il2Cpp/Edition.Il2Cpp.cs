@@ -15,6 +15,9 @@ namespace LostAndFoundSelfTest
     {
         private static Object[] FindAll(Type type) => Object.FindObjectsOfType(Il2CppType.From(type)).ToArray();
 
+        // Only the held rescue asks, and it is skipped here (HandDrive).
+        private static bool SparePlayers(DestroyBarrier barrier) => false;
+
         /// <summary>A game object's field, a property of the interop class here; false where there is none.</summary>
         private static bool TryRead(object on, string name, out object value)
         {
