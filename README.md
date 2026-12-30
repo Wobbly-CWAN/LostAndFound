@@ -4,7 +4,7 @@ A Wobbly Life mod for mission items and museum artifacts. Drop one in the sea an
 
 ## Screenshots
 
-<a href="screenshots/01-floating-artifact.jpg"><img src="screenshots/01-floating-artifact.jpg" width="270" alt="An artifact floating off a beach" title="An artifact floating off a beach"></a>
+<a href="screenshots/01-lost-and-found.jpg"><img src="screenshots/01-lost-and-found.jpg" width="270" alt="Lost and Found: items that fall in water float and find their way home" title="Lost and Found: items that fall in water float and find their way home"></a>
 <a href="screenshots/02-mission-items.jpg"><img src="screenshots/02-mission-items.jpg" width="270" alt="Mission items floating in the water" title="Mission items floating in the water"></a>
 <a href="screenshots/03-settings.jpg"><img src="screenshots/03-settings.jpg" width="270" alt="The Lost and Found page in the Mods window" title="The Lost and Found page in the Mods window"></a>
 
