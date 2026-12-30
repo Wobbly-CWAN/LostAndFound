@@ -451,6 +451,9 @@ namespace LostAndFoundSelfTest
             if (!twin.Ok) yield break;
             var copyAt = twin.Copy.Record.Position;
             var copyId = twin.Copy.Item.networkObject.GetNetworkID().ToString();
+            // The guest leaves P's side before the host goes looking for a far point, or rule 3 takes the copy home.
+            // MID holds the copy where it is: under 30 m from it and from P.
+            yield return MoveG(Beside(twin.Mid, 2));
             if (!besideCopy)
             {
                 yield return GuestHas("N6: the guest sees none at P after the swap", twin.Address, twin.P, 3, 0);
@@ -544,6 +547,9 @@ namespace LostAndFoundSelfTest
             var grab = new Grab();
             yield return HandGrab(RemotePlayer, held.Item, grab);
             if (!grab.Ok) { Check("N7: the guest holds the second artifact", false, Where(held)); yield break; }
+            // Under the ground, as section 5's second barrier: this item has no trail, and the ring search only looks
+            // above the contact point.
+            centre = BuildBarrier(-3);
             var inside = centre - Vector3.up * (Game.HeightOf(held.Item) / 2 + 0.1f);
             var rescuedNow = new Outcome();
             yield return Until(() =>

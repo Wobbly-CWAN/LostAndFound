@@ -129,8 +129,12 @@ namespace LostAndFoundSelfTest
         private void GuestCount(string[] a, Action<string> detail)
         {
             var found = Around(a[0], V(a, 1), N(a[4]));
-            Reply("count", detail, true, found.Length + "|" + string.Join(" ", found.Select(o =>
-                (o.networkObject != null ? o.networkObject.GetNetworkID().ToString() : "?") + "@" + V(o.transform.position)).ToArray()));
+            // No lambdas here or in GuestErrors: a cached one lives in SelfTest's <>c, whose other fields name mod types,
+            // and the guest has no mod DLL to load them with.
+            var lines = new string[found.Length];
+            for (int i = 0; i < found.Length; i++)
+                lines[i] = (found[i].networkObject != null ? found[i].networkObject.GetNetworkID().ToString() : "?") + "@" + V(found[i].transform.position);
+            Reply("count", detail, true, found.Length + "|" + string.Join(" ", lines));
         }
 
         // netId;seconds
@@ -148,7 +152,8 @@ namespace LostAndFoundSelfTest
                 var now = item.transform.position;
                 min = Mathf.Min(min, now.y);
                 max = Mathf.Max(max, now.y);
-                step = Mathf.Max(step, Vector3.Distance(now, last));
+                // Level distance only: an item set down a little high falls to its spot, and minY/maxY cover height.
+                step = Mathf.Max(step, Vector2.Distance(new Vector2(now.x, now.z), new Vector2(last.x, last.z)));
                 last = now;
             }
             Reply("track", detail, item, $"{F(min)};{F(max)};{F(step)}");
@@ -166,10 +171,16 @@ namespace LostAndFoundSelfTest
 
         private void GuestErrors(Action<string> detail)
         {
-            var bad = guestLog.Lines.Where(l => (l.StartsWith("[Error") || l.StartsWith("[Warning") || l.StartsWith("[Fatal"))
-                                                && (l.Contains("Exception") || l.Contains("NullReference") || l.Contains("LostAndFound") || l.Contains("Lost and Found")))
-                .ToArray();
-            Reply("errors", detail, true, bad.Length + "|" + string.Join("|", bad.Take(3).Select(l => l.Length > 150 ? l.Substring(0, 150) : l).ToArray()));
+            int bad = 0;
+            var first = new List<string>();
+            foreach (var l in guestLog.Lines)
+            {
+                if (!(l.StartsWith("[Error") || l.StartsWith("[Warning") || l.StartsWith("[Fatal"))
+                    || !(l.Contains("Exception") || l.Contains("NullReference") || l.Contains("LostAndFound") || l.Contains("Lost and Found"))) continue;
+                bad++;
+                if (first.Count < 3) first.Add(l.Length > 150 ? l.Substring(0, 150) : l);
+            }
+            Reply("errors", detail, true, bad + "|" + string.Join("|", first.ToArray()));
         }
     }
 }
