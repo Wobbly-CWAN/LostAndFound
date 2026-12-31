@@ -52,6 +52,34 @@ namespace LostAndFoundSelfTest
             Check(check, r.Ok && r.Fields.Length > 0 && r.Fields[0] == wanted.ToString(), "wanted " + wanted + ", guest: " + r.Text);
         }
 
+        // The game's fresh original can reach the guest a moment after the host has it: wait for one, then see it stays one.
+        private IEnumerator GuestSettlesOnOne(string check, string asset, Vector3 at)
+        {
+            var r = new GuestReply();
+            var query = $"{asset};{V(at)};3";
+            float start = Time.realtimeSinceStartup;
+            bool one;
+            while (true)
+            {
+                yield return Guest("count", query, r);
+                one = r.Ok && r.Fields.Length > 0 && r.Fields[0] == "1";
+                if (one || Time.realtimeSinceStartup - start >= 15) break;
+                yield return Wait(1f);
+            }
+            Info($"{check}: one {one} after {Time.realtimeSinceStartup - start:F1} s");
+            if (one)
+            {
+                yield return Wait(2f);
+                yield return Guest("count", query, r);
+                one = r.Ok && r.Fields.Length > 0 && r.Fields[0] == "1";
+            }
+            Check(check, one, "wanted 1, guest: " + r.Text);
+            if (one) yield break;
+            var where = new GuestReply();
+            yield return Guest("where", V(at), where);
+            Info($"{check}: guest where (asked point is P) {where.Text}");
+        }
+
         private IEnumerator Track(string check, string id, float seconds, Func<float, float, float, bool> good)
         {
             var r = new GuestReply();
@@ -322,6 +350,8 @@ namespace LostAndFoundSelfTest
 
             yield return Clean();
             yield return Go(shore);
+            // Away first, or rule 3 takes the second item home as it is placed.
+            yield return MoveG(shore);
             var second = new Spawned();
             yield return MakeItem(artifact, inland + Vector3.up, second, "item O2");
             if (second.Record == null) yield break;
@@ -329,7 +359,6 @@ namespace LostAndFoundSelfTest
             var rest2 = new Outcome();
             yield return AtRest(second, 4f, rest2);
             var lay2 = second.Record.Position;
-            yield return MoveG(shore);
             yield return Go(nearItem);
             yield return MoveG(stand);
             var both = new Outcome();
@@ -568,7 +597,7 @@ namespace LostAndFoundSelfTest
                 var destroyed = new Outcome();
                 yield return Until(() => !twin.Copy.Go, 15f, destroyed);
                 Check("N6: the copy is destroyed", destroyed.Ok, Where(twin.Copy));
-                yield return GuestHas("N6: the guest sees exactly one at P", twin.Address, twin.P, 3, 1);
+                yield return GuestSettlesOnOne("N6: the guest sees exactly one at P", twin.Address, twin.P);
                 yield return GuestHas("N6: the guest sees none where the copy was", twin.Address, copyAt, 3, 0);
                 yield return Gone("N6: the copy is gone on the guest", copyId, 15);
                 yield break;
@@ -576,6 +605,7 @@ namespace LostAndFoundSelfTest
             var stays = new Outcome();
             yield return Stays(() => (bool)twin.Copy.Go, 10f, stays);
             Check("N6: a guest beside the copy keeps both", stays.Ok && OriginalAt(twin.Address, twin.P, AtP), Where(twin.Copy));
+            yield return GuestSettlesOnOne("N6: the guest sees exactly one at P, guest beside the copy", twin.Address, twin.P);
             yield return MoveG(back);
             var ended = new Outcome();
             yield return Until(() => !twin.Copy.Go, 15f, ended);
@@ -631,18 +661,24 @@ namespace LostAndFoundSelfTest
             Said.Clear();
             var inside = centre - Vector3.up * (Game.HeightOf(held.Item) / 2 + 0.1f);
             var rescuedNow = new Outcome();
+            // Read in the frame the rescue is seen: with the button still pressed the hand can take it again.
+            bool outOfHand = false;
             yield return Until(() =>
             {
-                if (held.Record.Rescued) return true;
+                if (held.Record.Rescued)
+                {
+                    outOfHand = held.Go && !held.Item.HasGrabbers();
+                    return true;
+                }
                 held.Record.Body.transform.position = inside;
                 Physics.SyncTransforms();
                 return false;
             }, 5f, rescuedNow);
             Info("N7: held rescue, search step 1 expected: " + (Said.LastOrDefault(s => s != null && s.Contains("search step")) ?? "no rescue line"));
-            yield return Rescue("N7", ", out of the guest's hand", held, centre, rescuedNow.Ok);
-            Check("N7: nothing holds it after the rescue", held.Go && !held.Item.HasGrabbers(), Where(held));
-            Check("N7: the guest's character is alive", RemotePlayer?.IsDead == false, "dead " + RemotePlayer?.IsDead);
+            Check("N7: nothing holds it after the rescue", outOfHand, Where(held));
             grab.Release();
+            yield return Rescue("N7", ", out of the guest's hand", held, centre, rescuedNow.Ok);
+            Check("N7: the guest's character is alive", RemotePlayer?.IsDead == false, "dead " + RemotePlayer?.IsDead);
         }
 
         private IEnumerator Rescue(string section, string how, Spawned item, Vector3 centre, bool rescuedOk)
